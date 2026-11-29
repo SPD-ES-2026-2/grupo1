@@ -62,6 +62,12 @@ public class RepositorioGenerico<T, ID> {
         }
     }
 
+    public List<T> consultar(String jpql) {
+        try (EntityManager em = fabrica.createEntityManager()) {
+            return em.createQuery(jpql, tipo).getResultList();
+        }
+    }
+
     private <R> R executar(Function<EntityManager, Resultado<R>> operacao) {
         try (EntityManager em = fabrica.createEntityManager()) {
             EntityTransaction transacao = em.getTransaction();

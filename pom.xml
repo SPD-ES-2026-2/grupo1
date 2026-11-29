@@ -26,6 +26,8 @@
         <hibernate.version>7.4.17.Final</hibernate.version>
         <postgresql.version>42.7.15</postgresql.version>
         <h2.version>2.5.252</h2.version>
+        <javafx.version>27.0.1</javafx.version>
+        <javafx-maven-plugin.version>0.0.8</javafx-maven-plugin.version>
 
         <maven-compiler-plugin.version>3.14.1</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.4</maven-surefire-plugin.version>
