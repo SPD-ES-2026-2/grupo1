@@ -38,6 +38,7 @@ public final class ConversoresEvento {
             t -> campos(
                     "originAccountPgId", t.getOrigem().getId(),
                     "destinationAccountPgId", t.getDestino().getId(),
+                    "devicePgId", t.getDispositivo() == null ? null : t.getDispositivo().getId(),
                     "amount", t.getAmount().toPlainString(),
                     "currency", t.getCurrency(),
                     "timestamp", t.getTimestamp(),
@@ -94,9 +95,15 @@ public final class ConversoresEvento {
         public String tipoEvento(Operacao operacao) {
             return switch (operacao) {
                 case CRIADO -> prefixo + ".created";
-                case ATUALIZADO -> publicaAtualizacao ? prefixo + ".updated" : null;
-                case EXCLUIDO -> publicaExclusao ? prefixo + ".deleted" : null;
+                case ATUALIZADO -> publicaAtualizacao ? prefixo + ".updated" : naoSuportada(operacao);
+                case EXCLUIDO -> publicaExclusao ? prefixo + ".deleted" : naoSuportada(operacao);
             };
+        }
+
+        private String naoSuportada(Operacao operacao) {
+            throw new UnsupportedOperationException(
+                    "A operação " + operacao + " não é suportada para " + entidade
+                            + " porque não existe evento correspondente no esquema de eventos");
         }
 
         @Override
