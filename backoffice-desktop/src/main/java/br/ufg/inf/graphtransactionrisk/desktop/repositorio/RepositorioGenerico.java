@@ -86,7 +86,7 @@ public class RepositorioGenerico<T, ID> {
         if (tipoEvento == null) {
             return null;
         }
-        return new EventoCrud(tipoEvento, conversor.entidade(), conversor.pgId(entidade),
+        return EventoCrud.novo(tipoEvento, conversor.entidade(), conversor.pgId(entidade),
                 conversor.dados(entidade, operacao));
     }
 

@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.desktop.repositorio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import br.ufg.inf.graphtransactionrisk.desktop.modelo.UsoDispositivoId;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -127,7 +129,7 @@ class RepositorioGenericoTest {
     }
 
     @Test
-    void transacaoSoPublicaCriacaoEUsoDeDispositivoPublicaVinculo() {
+    void transacaoEUsoDeDispositivoPublicamOsEventosDoEsquema() {
         Cliente cliente = clientes.criar(novoCliente("doc-tx"));
         Conta origem = novaConta(cliente, "tx-origem");
         Conta destino = novaConta(cliente, "tx-destino");
@@ -137,11 +139,10 @@ class RepositorioGenericoTest {
         Transacao transacao = new Transacao();
         transacao.setOrigem(origem);
         transacao.setDestino(destino);
+        transacao.setDispositivo(dispositivo);
         transacao.setAmount(new BigDecimal("1500.00"));
         transacao.setChannel("app");
-        transacao = transacoes.criar(transacao);
-        transacao.setChannel("web");
-        transacoes.atualizar(transacao);
+        transacoes.criar(transacao);
 
         UsoDispositivo uso = new UsoDispositivo();
         uso.setConta(origem);
@@ -154,9 +155,55 @@ class RepositorioGenericoTest {
         Map<String, Object> dadosTransacao = eventos.get(0).dados();
         assertEquals(origem.getId(), dadosTransacao.get("originAccountPgId"));
         assertEquals(destino.getId(), dadosTransacao.get("destinationAccountPgId"));
+        assertEquals(dispositivo.getId(), dadosTransacao.get("devicePgId"));
         assertEquals("1500.00", dadosTransacao.get("amount"));
         assertEquals(origem.getId(), eventos.get(2).dados().get("accountPgId"));
         assertEquals(dispositivo.getId(), eventos.get(2).dados().get("devicePgId"));
+    }
+
+    @Test
+    void atualizarTransacaoNaoEhSuportadoENaoAlteraOBanco() {
+        Cliente cliente = clientes.criar(novoCliente("doc-tx-update"));
+        Conta origem = novaConta(cliente, "up-origem");
+        Conta destino = novaConta(cliente, "up-destino");
+        Transacao transacao = new Transacao();
+        transacao.setOrigem(origem);
+        transacao.setDestino(destino);
+        transacao.setAmount(new BigDecimal("10.00"));
+        transacao.setChannel("app");
+        transacao = transacoes.criar(transacao);
+        eventos.clear();
+
+        transacao.setChannel("web");
+        Transacao alterada = transacao;
+
+        assertThrows(UnsupportedOperationException.class, () -> transacoes.atualizar(alterada));
+        assertEquals("app", transacoes.buscarPorId(transacao.getId()).orElseThrow().getChannel());
+        assertTrue(eventos.isEmpty());
+    }
+
+    @Test
+    void excluirDispositivoNaoEhSuportadoENaoRemoveORegistro() {
+        Dispositivo dispositivo = dispositivos.criar(novoDispositivo("fp-excluir"));
+        eventos.clear();
+
+        assertThrows(UnsupportedOperationException.class, () -> dispositivos.excluir(dispositivo.getId()));
+        assertTrue(dispositivos.buscarPorId(dispositivo.getId()).isPresent());
+        assertTrue(eventos.isEmpty());
+    }
+
+    @Test
+    void cadaEventoTemIdentificadorUnicoEMomentoDaOperacao() {
+        Instant antes = Instant.now();
+        Cliente cliente = clientes.criar(novoCliente("doc-envelope"));
+        cliente.setName("Novo");
+        clientes.atualizar(cliente);
+
+        assertEquals(2, eventos.size());
+        assertNotNull(eventos.get(0).eventId());
+        assertNotEquals(eventos.get(0).eventId(), eventos.get(1).eventId());
+        assertFalse(eventos.get(0).occurredAt().isBefore(antes));
+        assertFalse(eventos.get(1).occurredAt().isBefore(eventos.get(0).occurredAt()));
     }
 
     @Test
