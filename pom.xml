@@ -23,6 +23,9 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <junit.version>5.13.4</junit.version>
+        <hibernate.version>7.4.17.Final</hibernate.version>
+        <postgresql.version>42.7.15</postgresql.version>
+        <h2.version>2.5.252</h2.version>
 
         <maven-compiler-plugin.version>3.14.1</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.4</maven-surefire-plugin.version>
