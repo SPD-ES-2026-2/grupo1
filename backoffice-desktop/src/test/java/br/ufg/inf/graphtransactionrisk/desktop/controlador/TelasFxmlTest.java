@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.desktop.controlador;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
@@ -22,6 +23,8 @@ class TelasFxmlTest {
         try {
             Platform.startup(() -> { });
         } catch (IllegalStateException jaIniciado) {
+        } catch (UnsupportedOperationException semTela) {
+            assumeTrue(false, "Ambiente sem interface gráfica: " + semTela.getMessage());
         }
         EntityManagerFactory fabrica = Persistence.createEntityManagerFactory("backoffice", Map.of(
                 "jakarta.persistence.jdbc.driver", "org.h2.Driver",

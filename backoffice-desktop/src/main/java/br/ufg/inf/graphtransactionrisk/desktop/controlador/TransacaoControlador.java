@@ -4,7 +4,9 @@ import br.ufg.inf.graphtransactionrisk.desktop.modelo.Conta;
 import br.ufg.inf.graphtransactionrisk.desktop.modelo.Dispositivo;
 import br.ufg.inf.graphtransactionrisk.desktop.modelo.Transacao;
 import br.ufg.inf.graphtransactionrisk.desktop.repositorio.RepositorioGenerico;
+import br.ufg.inf.graphtransactionrisk.desktop.repositorio.TransacaoServico;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.function.Function;
 import javafx.beans.property.SimpleStringProperty;
@@ -23,12 +25,15 @@ public class TransacaoControlador extends CrudControlador<Transacao> {
     @FXML private ComboBox<Dispositivo> dispositivoCombo;
 
     private RepositorioGenerico<Transacao, Long> transacoes;
+    private TransacaoServico servico;
     private RepositorioGenerico<Conta, Long> contas;
     private RepositorioGenerico<Dispositivo, Long> dispositivos;
 
-    public void inicializar(RepositorioGenerico<Transacao, Long> transacoes, RepositorioGenerico<Conta, Long> contas,
+    public void inicializar(RepositorioGenerico<Transacao, Long> transacoes, TransacaoServico servico,
+                            RepositorioGenerico<Conta, Long> contas,
                             RepositorioGenerico<Dispositivo, Long> dispositivos) {
         this.transacoes = transacoes;
+        this.servico = servico;
         this.contas = contas;
         this.dispositivos = dispositivos;
     }
@@ -96,27 +101,33 @@ public class TransacaoControlador extends CrudControlador<Transacao> {
         if (origem.getId().equals(destino.getId())) {
             throw new IllegalArgumentException("A conta de origem e a de destino devem ser diferentes.");
         }
-        BigDecimal valor;
-        try {
-            valor = new BigDecimal(textoValor.replace(',', '.'));
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Valor inválido: use números, por exemplo 1500,00.");
-        }
-        if (valor.signum() <= 0) {
-            throw new IllegalArgumentException("O valor deve ser maior que zero.");
-        }
+        BigDecimal valor = lerValor(textoValor);
         Transacao transacao = new Transacao();
         transacao.setOrigem(origem);
         transacao.setDestino(destino);
-        transacao.setAmount(valor.setScale(2, java.math.RoundingMode.HALF_UP));
+        transacao.setAmount(valor);
         transacao.setChannel(canal);
         transacao.setDispositivo(dispositivoCombo.getValue());
         return transacao;
     }
 
+    static BigDecimal lerValor(String texto) {
+        BigDecimal valor;
+        try {
+            valor = new BigDecimal(texto.strip().replace(',', '.'));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Valor inválido: use números, por exemplo 1500,00.");
+        }
+        BigDecimal arredondado = valor.setScale(2, RoundingMode.HALF_UP);
+        if (arredondado.signum() <= 0) {
+            throw new IllegalArgumentException("O valor deve ser de pelo menos 0,01.");
+        }
+        return arredondado;
+    }
+
     @Override
     protected void criar(Transacao transacao) {
-        transacoes.criar(transacao);
+        servico.registrar(transacao);
     }
 
     @Override

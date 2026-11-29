@@ -7,6 +7,7 @@ import br.ufg.inf.graphtransactionrisk.desktop.modelo.Transacao;
 import br.ufg.inf.graphtransactionrisk.desktop.repositorio.ConversoresEvento;
 import br.ufg.inf.graphtransactionrisk.desktop.repositorio.PublicadorEventos;
 import br.ufg.inf.graphtransactionrisk.desktop.repositorio.RepositorioGenerico;
+import br.ufg.inf.graphtransactionrisk.desktop.repositorio.TransacaoServico;
 import jakarta.persistence.EntityManagerFactory;
 import javafx.fxml.FXML;
 import javafx.scene.control.Tab;
@@ -37,7 +38,7 @@ public class PrincipalControlador {
         clientesController.inicializar(clientes);
         contasController.inicializar(contas, clientes);
         dispositivosController.inicializar(dispositivos);
-        transacoesController.inicializar(transacoes, contas, dispositivos);
+        transacoesController.inicializar(transacoes, new TransacaoServico(fabrica, publicador), contas, dispositivos);
 
         abas.getSelectionModel().selectedItemProperty().addListener((obs, antiga, nova) -> recarregar(nova));
         recarregar(abas.getSelectionModel().getSelectedItem());
