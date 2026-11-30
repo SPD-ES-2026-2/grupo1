@@ -2,7 +2,7 @@
 
 ## 2.1 Objetivo geral
 
-Construir um sistema de monitoramento de risco de transações de pagamento que avalie cada transação e decida **APROVAR**, **REVISAR** ou **BLOQUEAR** dentro de um tempo limite pré-definido, e que ofereça a analistas de fraude ferramentas de investigação baseadas em grafos, mantendo os dados relacionais (PostgreSQL) e o grafo (Neo4j) sincronizados de forma automática e confiável.
+Construir um sistema de monitoramento de risco de transações de pagamento que avalie cada transação e decida **APROVAR**, **REVISAR** ou **BLOQUEAR** dentro de um tempo limite pré-definido, e que ofereça a analistas de fraude ferramentas de investigação baseadas em grafos, mantendo os dados relacionais (PostgreSQL) e o grafo (Neo4j) sincronizados de forma automática.
 
 ## 2.2 Objetivos específicos
 
@@ -21,7 +21,7 @@ Construir um sistema de monitoramento de risco de transações de pagamento que 
 ### Integração e consistência dos dados
 
 - **OE7.** Manter PostgreSQL e Neo4j sincronizados por meio de eventos publicados em Redis Pub/Sub e processados por rotas Apache Camel, usando um modelo canônico e um mapeamento de identificadores entre os dois bancos.
-- **OE8.** Garantir que o integrador seja **idempotente** (o mesmo evento processado mais de uma vez não altera o resultado) e que trate falhas sem perder eventos.
+- **OE8.** Garantir que o integrador seja **idempotente** (o mesmo evento processado mais de uma vez não altera o resultado) e que trate falhas com *retry* e uma fila de mensagens com erro (*dead-letter queue*, DLQ), para que eventos que falham no processamento possam ser analisados e reprocessados.
 - **OE9.** Sincronizar de volta para o PostgreSQL as decisões de risco calculadas no Neo4j/API.
 
 ### Qualidade e processo
@@ -35,12 +35,15 @@ Construir um sistema de monitoramento de risco de transações de pagamento que 
 |---|---|
 | Tempo de avaliação | Avaliação concluída dentro do tempo limite definido no `risk-engine`, medido pelo simulador |
 | Decisão sempre presente | 100% das requisições recebem APROVAR, REVISAR ou BLOQUEAR, inclusive em caso de timeout |
-| Consistência entre bancos | Após o processamento dos eventos, cada registro do PostgreSQL tem seu correspondente no Neo4j (mesmo ID canônico) |
+| Consistência entre bancos | Para os eventos recebidos pelo integrador, cada registro do PostgreSQL tem seu correspondente no Neo4j (mesmo ID canônico) |
 | Idempotência | Reenviar um evento já processado não cria duplicatas nem altera o estado |
+| Tratamento de falhas | Evento que esgota as tentativas de *retry* é encaminhado à DLQ (`spd.dlq`) com o erro registrado |
 | Detecção de fraude | Os anéis de fraude do gerador de massa de dados são encontrados pelas consultas de dispositivos compartilhados, ciclos e contas-laranja |
 
 ## 2.4 Escopo
 
-**Dentro do escopo:** cadastro e back-office (desktop), avaliação de risco (API + motor de regras), consultas de investigação no grafo, integração PostgreSQL ↔ Neo4j.
+**Dentro do escopo:** cadastro e back-office (desktop), avaliação de risco (API + motor de regras), consultas de investigação no grafo, integração PostgreSQL ↔ Neo4j com *retry* e DLQ.
 
 **Fora do escopo:** integração com meios de pagamento reais, autenticação e autorização em produção, modelos de aprendizado de máquina para fraude. A análise com Neo4j GDS (comunidades e PageRank) é opcional.
+
+**Limitação conhecida:** o Redis Pub/Sub não armazena mensagens, então eventos publicados enquanto o integrador está fora do ar se perdem (ver [esquema-eventos.md](esquema-eventos.md)). Garantir a entrega nesses casos, por exemplo com uma tabela *outbox* no PostgreSQL e reenvio dos eventos pendentes, fica como evolução futura e não faz parte desta entrega.
