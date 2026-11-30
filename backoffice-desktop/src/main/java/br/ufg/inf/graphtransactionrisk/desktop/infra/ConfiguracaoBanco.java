@@ -10,17 +10,21 @@ import java.util.Map;
 public record ConfiguracaoBanco(String host, String porta, String banco, String usuario, String senha) {
 
     public static ConfiguracaoBanco carregar() {
-        Map<String, String> arquivo = lerArquivoEnv();
-        String senha = valor("POSTGRES_PASSWORD", arquivo, null);
+        return carregar(System.getenv(), Path.of("").toAbsolutePath());
+    }
+
+    static ConfiguracaoBanco carregar(Map<String, String> ambiente, Path pasta) {
+        Map<String, String> arquivo = lerArquivoEnv(pasta);
+        String senha = valor("POSTGRES_PASSWORD", ambiente, arquivo, null);
         if (senha == null) {
             throw new IllegalStateException(
                     "Defina POSTGRES_PASSWORD no ambiente ou em um arquivo .env na raiz do projeto");
         }
         return new ConfiguracaoBanco(
-                valor("POSTGRES_HOST", arquivo, "localhost"),
-                valor("POSTGRES_PORT", arquivo, "5432"),
-                valor("POSTGRES_DB", arquivo, "risco"),
-                valor("POSTGRES_USER", arquivo, "risco"),
+                valor("POSTGRES_HOST", ambiente, arquivo, "localhost"),
+                valor("POSTGRES_PORT", ambiente, arquivo, "5432"),
+                valor("POSTGRES_DB", ambiente, arquivo, "risco"),
+                valor("POSTGRES_USER", ambiente, arquivo, "risco"),
                 senha);
     }
 
@@ -28,17 +32,18 @@ public record ConfiguracaoBanco(String host, String porta, String banco, String 
         return "jdbc:postgresql://" + host + ":" + porta + "/" + banco;
     }
 
-    private static String valor(String chave, Map<String, String> arquivo, String padrao) {
-        String ambiente = System.getenv(chave);
-        if (ambiente != null && !ambiente.isBlank()) {
-            return ambiente;
+    private static String valor(String chave, Map<String, String> ambiente, Map<String, String> arquivo,
+                                String padrao) {
+        String doAmbiente = ambiente.get(chave);
+        if (doAmbiente != null && !doAmbiente.isBlank()) {
+            return doAmbiente;
         }
         return arquivo.getOrDefault(chave, padrao);
     }
 
-    private static Map<String, String> lerArquivoEnv() {
+    private static Map<String, String> lerArquivoEnv(Path inicio) {
         Map<String, String> valores = new HashMap<>();
-        Path pasta = Path.of("").toAbsolutePath();
+        Path pasta = inicio;
         while (pasta != null) {
             Path env = pasta.resolve(".env");
             if (Files.isRegularFile(env)) {
