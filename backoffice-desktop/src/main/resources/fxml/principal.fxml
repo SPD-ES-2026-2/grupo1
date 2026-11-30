@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Tab?>
+<?import javafx.scene.control.TabPane?>
+
+<TabPane fx:id="abas" tabClosingPolicy="UNAVAILABLE"
+         xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+         fx:controller="br.ufg.inf.graphtransactionrisk.desktop.controlador.PrincipalControlador">
+    <Tab fx:id="clientesAba" text="Clientes">
+        <fx:include fx:id="clientes" source="clientes.fxml"/>
+    </Tab>
+    <Tab fx:id="contasAba" text="Contas">
+        <fx:include fx:id="contas" source="contas.fxml"/>
+    </Tab>
+    <Tab fx:id="dispositivosAba" text="Dispositivos">
+        <fx:include fx:id="dispositivos" source="dispositivos.fxml"/>
+    </Tab>
+    <Tab fx:id="transacoesAba" text="Transações">
+        <fx:include fx:id="transacoes" source="transacoes.fxml"/>
+    </Tab>
+</TabPane>
