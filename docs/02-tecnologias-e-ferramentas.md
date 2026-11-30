@@ -1,15 +1,15 @@
-# 2.3 Tecnologias e ferramentas
+# 2.5 Tecnologias e ferramentas
 
 Cada tecnologia abaixo tem um papel definido na arquitetura. A coluna de versão reflete os arquivos `pom.xml` e o `docker-compose.yml` do repositório; onde consta "a definir", a dependência ainda não foi adicionada ao `pom.xml` do módulo que a usará, e a versão será registrada aqui quando isso acontecer.
 
-## 2.3.1 Linguagem e build
+## 2.5.1 Linguagem e build
 
 | Tecnologia | Versão | Papel no projeto | Justificativa |
 |---|---|---|---|
 | Java | 25 | Linguagem de todos os módulos | Versão exigida pelo `maven-enforcer-plugin`; um único ambiente para desktop, API, integrador e motor de risco. |
 | Maven | 3.9 ou superior | Build multi-módulo | Gerencia versões em um `pom.xml` pai e permite compilar e testar os cinco módulos com um comando. |
 
-## 2.3.2 Aplicativo desktop
+## 2.5.2 Aplicativo desktop
 
 | Tecnologia | Versão | Papel no projeto | Justificativa |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Cada tecnologia abaixo tem um papel definido na arquitetura. A coluna de versão
 | JPA / Hibernate ORM | 7.4.17.Final | Persistência das entidades no PostgreSQL | Mapeia as classes do modelo relacional para tabelas por anotações, gera o esquema e dispensa SQL escrito à mão no CRUD. |
 | Driver JDBC do PostgreSQL | 42.7.15 | Conexão do desktop com o PostgreSQL | Driver oficial do PostgreSQL, usado em tempo de execução pelo Hibernate. |
 
-## 2.3.3 Persistência e infraestrutura
+## 2.5.3 Persistência e infraestrutura
 
 | Tecnologia | Versão | Papel no projeto | Justificativa |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Cada tecnologia abaixo tem um papel definido na arquitetura. A coluna de versão
 | Redis | 7 | Canal Pub/Sub dos eventos entre desktop, API e integrador | Mensageria leve, sem esquema, adequada ao volume do projeto; documentada com a limitação de não guardar mensagens. |
 | Docker Compose | n/a | Sobe PostgreSQL, Neo4j e Redis | Ambiente idêntico para todos os membros, com um único comando. |
 
-## 2.3.4 Integração e API
+## 2.5.4 Integração e API
 
 | Tecnologia | Versão | Papel no projeto | Justificativa |
 |---|---|---|---|
@@ -37,7 +37,7 @@ Cada tecnologia abaixo tem um papel definido na arquitetura. A coluna de versão
 | Spring Data Neo4j | a definir | Entidades e repositórios do grafo na API | Mapeia nós e relacionamentos para classes Java e executa as consultas de investigação. |
 | Gson | a definir | Serialização dos eventos em JSON | Converte o evento `CrudOperation` para o formato definido em `docs/esquema-eventos.md`. |
 
-## 2.3.5 Testes e qualidade
+## 2.5.5 Testes e qualidade
 
 | Tecnologia | Versão | Papel no projeto | Justificativa |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Cada tecnologia abaixo tem um papel definido na arquitetura. A coluna de versão
 | JaCoCo | 0.8.16 | Medição de cobertura de testes | Gera o relatório por módulo, publicado em cada pull request. |
 | GitHub Actions | n/a | Integração contínua | Compila e roda os testes em todo pull request. |
 
-## 2.3.6 Documentação
+## 2.5.6 Documentação
 
 | Tecnologia | Versão | Papel no projeto | Justificativa |
 |---|---|---|---|
