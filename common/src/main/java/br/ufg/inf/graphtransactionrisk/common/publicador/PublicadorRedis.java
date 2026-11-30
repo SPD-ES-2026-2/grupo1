@@ -11,23 +11,23 @@ import io.lettuce.core.codec.StringCodec;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Publica eventos {@link CrudOperation} em um canal Redis Pub/Sub, de forma assíncrona (Lettuce).
  *
  * <p>{@link #publicar} nunca bloqueia nem lança exceção de rede: o resultado vem em um
- * {@link CompletableFuture} e falhas são registradas em log. A conexão é aberta na primeira
+ * {@link CompletableFuture} e falhas são registradas em log (via {@link System.Logger}, que por
+ * padrão escreve no console pelo java.util.logging). A conexão é aberta na primeira
  * publicação (o desktop sobe mesmo com o Redis fora do ar) e refeita na publicação seguinte
  * se a tentativa falhar. Com a conexão caída, os comandos são rejeitados em vez de acumulados
- * na memória. Redis Pub/Sub não guarda mensagens: evento publicado sem Redis disponível se perde.
+ * na memória. Redis Pub/Sub não guarda mensagens: evento publicado sem Redis disponível se perde,
+ * e o log de falha é o único registro do ocorrido.
  */
 public class PublicadorRedis implements AutoCloseable {
 
     public static final String URI_PADRAO = "redis://localhost:6379";
 
-    private static final Logger LOG = LoggerFactory.getLogger(PublicadorRedis.class);
+    private static final System.Logger LOG = System.getLogger(PublicadorRedis.class.getName());
 
     private final RedisClient cliente;
     private final RedisURI uri;
@@ -64,7 +64,7 @@ public class PublicadorRedis implements AutoCloseable {
         try {
             json = JsonEventos.paraJson(Objects.requireNonNull(evento, "evento"));
         } catch (RuntimeException e) {
-            LOG.warn("Falha ao serializar o evento", e);
+            LOG.log(System.Logger.Level.WARNING, "Falha ao serializar o evento", e);
             return CompletableFuture.failedFuture(e);
         }
 
@@ -72,10 +72,12 @@ public class PublicadorRedis implements AutoCloseable {
                 .thenCompose(c -> c.async().publish(canal, json))
                 .whenComplete((assinantes, erro) -> {
                     if (erro != null) {
-                        LOG.warn("Falha ao publicar {} (eventId={}) em {}: {}", evento.eventType(),
-                                evento.eventId(), canal, erro.toString());
+                        LOG.log(System.Logger.Level.WARNING,
+                                "Falha ao publicar {0} (eventId={1}) em {2}: {3}",
+                                evento.eventType(), evento.eventId(), canal, erro.toString());
                     } else {
-                        LOG.debug("Publicado {} (eventId={}) em {} para {} assinante(s)",
+                        LOG.log(System.Logger.Level.DEBUG,
+                                "Publicado {0} (eventId={1}) em {2} para {3} assinante(s)",
                                 evento.eventType(), evento.eventId(), canal, assinantes);
                     }
                 });
@@ -95,6 +97,8 @@ public class PublicadorRedis implements AutoCloseable {
                     esquecer(nova);
                 }
             });
+            // retorna "nova" (e não o campo): se a falha foi imediata, o campo já foi zerado
+            return nova;
         }
         return conexao;
     }
