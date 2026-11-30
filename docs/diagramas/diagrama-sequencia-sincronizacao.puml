@@ -1,0 +1,64 @@
+@startuml
+title Sincronização PostgreSQL ↔ Neo4j
+autonumber
+
+actor Analista
+participant "Desktop\n(JavaFX + JPA)" as Desk
+database "PostgreSQL" as PG
+participant "Publicador\nassíncrono" as Pub
+queue "Redis\nPub/Sub" as Redis
+participant "Listener\n(Lettuce)" as Lis
+participant "Receptor\nidempotente" as Idem
+participant "Rotas Camel" as Camel
+participant "Mapeador\nde IDs" as Map
+participant "Tradutores" as Tr
+database "Neo4j" as Neo
+participant "API REST" as API
+
+== PostgreSQL → Neo4j ==
+Analista -> Desk : salva entidade (CRUD)
+Desk -> PG : persiste (transação JPA)
+PG --> Desk : commit
+Desk --> Analista : confirmação
+Desk -> Pub : publica evento (assíncrono)
+note right of Pub : não bloqueia a tela
+Pub -> Redis : PUBLISH spd.pg.events
+Redis -> Lis : entrega o evento
+Lis -> Idem : evento
+Idem -> PG : eventId já está em processed_event?
+
+alt evento já processado
+  Idem --> Lis : descarta (idempotência)
+else evento novo
+  Idem -> Camel : encaminha
+  Camel -> Camel : valida envelope e schemaVersion
+  Camel -> Map : resolve pgId → UUID canônico
+  Map -> PG : consulta/insere em id_mapping
+  Map --> Camel : UUID canônico
+  Camel -> Tr : monta entidade canônica
+  Tr -> Neo : MERGE idempotente
+
+  alt gravação com sucesso
+    Neo --> Tr : ok
+    Camel -> PG : registra eventId em processed_event
+  else falha
+    loop até N tentativas
+      Camel -> Tr : tenta novamente
+    end
+    Camel -> Redis : PUBLISH spd.dlq (evento + erro)
+  end
+end
+
+== Neo4j → PostgreSQL (decisão de risco) ==
+API -> Neo : grava score e decisão
+API -> Redis : PUBLISH spd.neo.events (transaction.decided)
+Redis -> Lis : entrega o evento
+Lis -> Idem : evento
+Idem -> PG : eventId já processado?
+Idem -> Camel : evento novo
+Camel -> Map : resolve UUID da transação → pgId
+Map --> Camel : pgId
+Camel -> Tr : traduz decisão para o modelo relacional
+Tr -> PG : UPSERT da decisão
+Camel -> PG : registra eventId em processed_event
+@enduml
