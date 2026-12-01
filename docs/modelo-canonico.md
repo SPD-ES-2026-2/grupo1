@@ -72,7 +72,7 @@ Resultado da avaliação de uma transação. Relação 1:1 com `Transaction`.
 | `score` | inteiro 0–100 | sim | Score calculado pelo motor de regras |
 | `decision` | enum | sim | `APROVAR`, `REVISAR` ou `BLOQUEAR` |
 | `evaluatedAt` | data/hora | sim | Momento da avaliação |
-| `rules` | lista de texto | não | Códigos das regras disparadas (catálogo de regras) |
+| `rules` | lista de texto | não | Códigos das regras disparadas, conforme o [catálogo de regras](regras-risco.md); pode conter também `TEMPO_ESGOTADO` |
 
 ## Relações
 
@@ -101,4 +101,3 @@ erDiagram
 ## Pontos em aberto
 
 - Valores finais de `status` e `channel`, a confirmar com o grupo no glossário.
-- Faixa e significado do `score`, a confirmar com o catálogo de regras (`risk-engine`).

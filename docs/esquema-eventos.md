@@ -81,10 +81,10 @@ Evento da API:
   "payload": {
     "canonicalId": "9b2f5c1e-6a3d-4e8b-a1c7-2d4f8e0b1a33",
     "data": {
-      "score": 87,
+      "score": 70,
       "decision": "BLOQUEAR",
       "evaluatedAt": "2026-11-27T14:05:01Z",
-      "rules": ["R03", "R07"]
+      "rules": ["VALOR_ALTO", "CICLO"]
     }
   }
 }
