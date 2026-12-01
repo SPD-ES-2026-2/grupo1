@@ -14,6 +14,7 @@ CREATE TABLE integracao.id_mapping (
   entity_type  VARCHAR(30) NOT NULL,
   pg_id        BIGINT      NOT NULL,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_occurred_at TIMESTAMPTZ,
   UNIQUE (entity_type, pg_id)
 );
 
@@ -23,7 +24,7 @@ CREATE TABLE integracao.processed_event (
 );
 ```
 
-- `id_mapping` liga cada entidade (`entity_type` + `pg_id`) ao seu UUID canônico.
+- `id_mapping` liga cada entidade (`entity_type` + `pg_id`) ao seu UUID canônico. `last_occurred_at` guarda o `occurredAt` do último evento aplicado à entidade (nulo enquanto nenhum foi aplicado).
 - `processed_event` guarda os eventos já tratados, para garantir idempotência ([esquema-eventos.md](esquema-eventos.md)).
 - `AccountDevice` não tem ID próprio: é identificada por (`accountId`, `deviceId`) e fica fora do `id_mapping`.
 
@@ -35,6 +36,7 @@ CREATE TABLE integracao.processed_event (
 4. **Neo4j → PostgreSQL.** Eventos da API trazem o UUID. O integrador resolve o `pg_id` em `id_mapping` e grava a decisão de risco na transação correspondente.
 5. **Atomicidade.** A inserção em `id_mapping` e a escrita no destino devem ser tratadas como uma unidade; se a escrita no destino falhar, o evento é refeito sem criar um segundo UUID, graças à restrição `UNIQUE (entity_type, pg_id)`.
 6. **Exclusão.** Ao excluir uma entidade, o mapeamento é mantido, para o UUID não ser reaproveitado e eventos atrasados não ressuscitarem o registro.
+7. **Ordem dos eventos.** Ao aplicar um evento `created` ou `updated`, o integrador só grava no destino se o `occurredAt` do evento for maior que `last_occurred_at` (ou se este for nulo). A atualização de `last_occurred_at` acontece na mesma transação da escrita no destino, por exemplo `UPDATE integracao.id_mapping SET last_occurred_at = ? WHERE canonical_id = ? AND (last_occurred_at IS NULL OR last_occurred_at < ?)`; se nenhuma linha for alterada, o evento é mais antigo que o último aplicado e é descartado (e registrado em log). Como o mapeamento é mantido após a exclusão (regra 6), `last_occurred_at` também impede que um `updated` atrasado ressuscite um registro excluído. `AccountDevice` não tem linha em `id_mapping`, então a ordem de `account_device.linked`/`unlinked` não é controlada: é uma limitação conhecida, e um evento atrasado pode sobrescrever `firstSeen`/`lastSeen` com valores antigos ou recriar um `USES_DEVICE` já removido.
 
 ## Exemplo
 

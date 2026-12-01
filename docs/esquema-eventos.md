@@ -122,7 +122,7 @@ Aqui `canonicalId` é o UUID da transação avaliada.
 ## Garantias e limitações
 
 - **Idempotência.** O integrador grava o `eventId` em `processed_event`; evento repetido é descartado sem alterar o resultado.
-- **Ordem.** O Redis Pub/Sub não garante ordem entre publicadores. Para `updated`, o integrador ignora eventos com `occurredAt` anterior ao último aplicado.
+- **Ordem.** O Redis Pub/Sub não garante ordem entre publicadores. Para `created` e `updated`, o integrador ignora eventos com `occurredAt` anterior ao último aplicado, guardado em `integracao.id_mapping.last_occurred_at` (regra 7 de [mapeamento-ids.md](mapeamento-ids.md)). A ordem de `account_device.linked`/`unlinked` não é controlada (limitação descrita na mesma regra).
 - **Perda de mensagens.** Redis Pub/Sub não armazena mensagens: se o integrador estiver fora do ar, os eventos publicados nesse período se perdem. É uma limitação conhecida da abordagem pedida no tutorial. Uma mitigação possível é uma tabela *outbox* no PostgreSQL, com reenvio dos eventos pendentes.
 - **Falhas.** Evento inválido ou que esgota as tentativas de *retry* vai para `spd.dlq`, com o erro e o evento original.
 - **Evolução.** Mudanças incompatíveis incrementam `schemaVersion`; o integrador rejeita versões que não conhece.
