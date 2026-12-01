@@ -1,6 +1,8 @@
 package br.ufg.inf.graphtransactionrisk.desktop.repositorio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.ufg.inf.graphtransactionrisk.desktop.modelo.Cliente;
@@ -143,5 +145,48 @@ class TransacaoServicoTest {
 
         assertEquals(List.of("transaction.created"), eventos.stream().map(EventoCrud::tipoEvento).toList());
         assertTrue(usos.listarTodos().stream().noneMatch(u -> u.getId().getContaId().equals(origem.getId())));
+    }
+
+    @Test
+    void falhaNoBancoDesfazTudoENaoPublicaEventos() {
+        Conta origem = novaConta("srv-7");
+        Conta destino = novaConta("srv-8");
+        Dispositivo dispositivo = novoDispositivo("fp-srv-3");
+        Transacao invalida = transacao(origem, destino, dispositivo, Instant.now());
+        invalida.setChannel(null);
+
+        assertThrows(RuntimeException.class, () -> servico.registrar(invalida));
+
+        assertTrue(eventos.isEmpty());
+        assertTrue(usos.buscarPorId(new UsoDispositivoId(origem.getId(), dispositivo.getId())).isEmpty());
+    }
+
+    @Test
+    void falhaNoPublicadorNaoDesfazOsDadosJaGravados() {
+        Conta origem = novaConta("srv-9");
+        Conta destino = novaConta("srv-10");
+        Dispositivo dispositivo = novoDispositivo("fp-srv-4");
+        TransacaoServico comFalha = new TransacaoServico(fabrica, evento -> {
+            throw new IllegalStateException("redis fora do ar");
+        });
+
+        Transacao salva = comFalha.registrar(transacao(origem, destino, dispositivo, Instant.now()));
+
+        assertTrue(usos.buscarPorId(new UsoDispositivoId(origem.getId(), dispositivo.getId())).isPresent());
+        assertNotNull(salva.getId());
+    }
+
+    @Test
+    void usoMaisAntigoNaoRecuaOUltimoUso() {
+        Conta origem = novaConta("srv-11");
+        Conta destino = novaConta("srv-12");
+        Dispositivo dispositivo = novoDispositivo("fp-srv-5");
+        Instant recente = Instant.parse("2026-11-29T15:00:00Z");
+        servico.registrar(transacao(origem, destino, dispositivo, recente));
+
+        servico.registrar(transacao(origem, destino, dispositivo, Instant.parse("2026-11-29T10:00:00Z")));
+
+        UsoDispositivo uso = usos.buscarPorId(new UsoDispositivoId(origem.getId(), dispositivo.getId())).orElseThrow();
+        assertEquals(recente, uso.getLastSeen());
     }
 }

@@ -242,4 +242,16 @@ class RepositorioGenericoTest {
         dispositivo.setFingerprint(fingerprint);
         return dispositivo;
     }
+
+    @Test
+    void conversorSemEventosNaoDefineTipoNemDados() {
+        ConversorEvento<Dispositivo> conversor = ConversorEvento.semEventos();
+
+        for (Operacao operacao : Operacao.values()) {
+            assertEquals(null, conversor.tipoEvento(operacao));
+        }
+        assertEquals(null, conversor.entidade());
+        assertEquals(null, conversor.pgId(new Dispositivo()));
+        assertTrue(conversor.dados(new Dispositivo(), Operacao.CRIADO).isEmpty());
+    }
 }
