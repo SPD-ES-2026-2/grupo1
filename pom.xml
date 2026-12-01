@@ -28,6 +28,7 @@
         <h2.version>2.5.252</h2.version>
         <javafx.version>27.0.1</javafx.version>
         <javafx-maven-plugin.version>0.0.8</javafx-maven-plugin.version>
+        <spring-boot.version>4.2.0</spring-boot.version>
 
         <maven-compiler-plugin.version>3.14.1</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.4</maven-surefire-plugin.version>
