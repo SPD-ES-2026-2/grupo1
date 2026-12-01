@@ -30,6 +30,7 @@ Todo evento tem os campos abaixo.
 - **Desktop** (`source = desktop`): `payload.pgId` com o ID do PostgreSQL e `payload.data` com os campos da entidade, em que as chaves estrangeiras vêm como `…PgId`.
 - **API** (`source = api`): `payload.canonicalId` com o UUID e `payload.data` com os campos.
 - Eventos de exclusão (`*.deleted`, `account_device.unlinked`) não precisam de `data` completo, só do identificador.
+- Em `transaction.created`, `payload.data` traz `originAccountPgId`, `destinationAccountPgId` e, opcionalmente, `devicePgId` (ID do PostgreSQL do dispositivo usado; omitido quando a transação não tem dispositivo). O integrador converte `devicePgId` em `deviceId` ([mapeamento-ids.md](mapeamento-ids.md)).
 
 ## Tipos de evento
 
@@ -62,6 +63,32 @@ Evento do desktop:
       "number": "0001-23456-7",
       "status": "ATIVA",
       "openedAt": "2026-11-27T14:03:00Z"
+    }
+  }
+}
+```
+
+Evento do desktop para uma transação:
+
+```json
+{
+  "eventId": "5d1c6e2a-8b3f-4c7d-9e0a-1f2b3c4d5e6f",
+  "eventType": "transaction.created",
+  "entityType": "Transaction",
+  "schemaVersion": 1,
+  "occurredAt": "2026-11-27T14:05:00Z",
+  "source": "desktop",
+  "correlationId": "b1a2c3d4-0000-4000-8000-000000000002",
+  "payload": {
+    "pgId": 1001,
+    "data": {
+      "originAccountPgId": 42,
+      "destinationAccountPgId": 57,
+      "devicePgId": 13,
+      "amount": "5200.00",
+      "currency": "BRL",
+      "timestamp": "2026-11-27T14:04:58Z",
+      "channel": "app"
     }
   }
 }

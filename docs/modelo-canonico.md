@@ -61,6 +61,7 @@ Chave: (`accountId`, `deviceId`). Não tem ID próprio.
 | `currency` | texto (3 letras) | sim | Moeda |
 | `timestamp` | data/hora | sim | Momento da transação |
 | `channel` | texto | sim | Canal (app, web, etc.) |
+| `deviceId` | UUID | não | Dispositivo usado na transação (`Device.id`); ausente quando a transação não informa dispositivo |
 
 ### RiskDecision
 
@@ -82,6 +83,7 @@ erDiagram
     Account }o--o{ Device : "AccountDevice (N:M)"
     Account ||--o{ Transaction : "origem (1:N)"
     Account ||--o{ Transaction : "destino (1:N)"
+    Device ||--o{ Transaction : "usado em (0..1 por transação)"
     Transaction ||--o| RiskDecision : "avaliada por (1:1)"
 ```
 
@@ -93,7 +95,7 @@ erDiagram
 | `Account` | tabela `account` | nó `Account` + `OWNS` |
 | `Device` | tabela `device` | nó `Device` |
 | `AccountDevice` | tabela associativa | relacionamento `USES_DEVICE` |
-| `Transaction` | tabela `transaction` | nó `Transaction` + `SENT` + `RECEIVED_BY` |
+| `Transaction` | tabela `transaction` (`device_id` anulável) | nó `Transaction` + `SENT` + `RECEIVED_BY` (ligação com `Device` a definir em [modelo-grafo.md](modelo-grafo.md)) |
 | `RiskDecision` | tabela/colunas de decisão | propriedades `score`, `decision` em `Transaction` |
 
 > Os nomes das tabelas devem ser conferidos com o diagrama de classes do modelo relacional.
