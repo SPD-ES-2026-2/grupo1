@@ -25,7 +25,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.neo4j.Neo4jContainer;
 
 /** Sobe a aplicação inteira contra um Neo4j real: CRUD + avaliação ponta a ponta. */
-@SpringBootTest
+// Tempo limite folgado: o CI é lento e as primeiras consultas ao Neo4j são frias.
+@SpringBootTest(properties = "risco.tempo-limite-ms=10000")
 @AutoConfigureMockMvc
 @Testcontainers(disabledWithoutDocker = true)
 class ApiIntegracaoTest {
