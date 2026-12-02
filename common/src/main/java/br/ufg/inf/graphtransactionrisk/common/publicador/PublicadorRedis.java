@@ -38,13 +38,29 @@ public class PublicadorRedis implements AutoCloseable {
     private boolean fechado;
 
     public PublicadorRedis(String redisUri, String canal) {
-        this.uri = RedisURI.create(Objects.requireNonNull(redisUri, "redisUri"));
+        // valida os argumentos antes de criar o cliente, para não deixar um cliente aberto
+        this(RedisURI.create(Objects.requireNonNull(redisUri, "redisUri")),
+                Objects.requireNonNull(canal, "canal"));
+    }
+
+    private PublicadorRedis(RedisURI uri, String canal) {
+        this(criarCliente(), uri, canal);
+    }
+
+    /** Recebe o cliente já criado; usado nos testes para injetar um cliente Lettuce mockado. */
+    PublicadorRedis(RedisClient cliente, RedisURI uri, String canal) {
+        this.cliente = Objects.requireNonNull(cliente, "cliente");
+        this.uri = Objects.requireNonNull(uri, "uri");
         this.canal = Objects.requireNonNull(canal, "canal");
-        this.cliente = RedisClient.create();
-        this.cliente.setOptions(ClientOptions.builder()
+    }
+
+    private static RedisClient criarCliente() {
+        RedisClient cliente = RedisClient.create();
+        cliente.setOptions(ClientOptions.builder()
                 .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
                 .socketOptions(SocketOptions.builder().connectTimeout(Duration.ofSeconds(2)).build())
                 .build());
+        return cliente;
     }
 
     /** Usa a variável de ambiente {@code REDIS_URI}, ou {@value #URI_PADRAO} se não existir. */
