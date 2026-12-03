@@ -13,6 +13,11 @@
     <artifactId>integrador</artifactId>
     <packaging>jar</packaging>
 
+    <properties>
+        <neo4j-driver.version>5.28.5</neo4j-driver.version>
+        <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>br.ufg.inf.graphtransactionrisk</groupId>
@@ -20,9 +25,42 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>org.neo4j.driver</groupId>
+            <artifactId>neo4j-java-driver</artifactId>
+            <version>${neo4j-driver.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>${postgresql.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Carga de demonstração: mvn -pl integrador exec:java@carga-demo -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>${exec-maven-plugin.version}</version>
+                <configuration>
+                    <mainClass>br.ufg.inf.graphtransactionrisk.integrador.massa.CargaDemo</mainClass>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>carga-demo</id>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>
