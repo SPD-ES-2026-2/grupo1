@@ -9,6 +9,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds;
+import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
+import br.ufg.inf.graphtransactionrisk.integrador.roteamento.RotaRoteamento;
+import br.ufg.inf.graphtransactionrisk.integrador.traducao.Tradutores;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisFuture;
 import io.lettuce.core.RedisURI;
@@ -96,14 +100,14 @@ class EscutaRedisCamelTest {
     }
 
     @Test
-    void rota_crud_entrada_existe_esta_iniciada_e_registra_canal_e_inicio_do_corpo() throws Exception {
-        camel.addRoutes(new RotaEntrada());
+    void rota_crud_entrada_existe_esta_iniciada_e_registra_o_canal_e_o_inicio_do_corpo_invalido() throws Exception {
+        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), mock(MapeadorIds.class), mock(EscritorNeo4j.class)));
         camel.start();
 
-        assertNotNull(camel.getRoute(RotaEntrada.ID_ROTA));
-        assertTrue(camel.getRouteController().getRouteStatus(RotaEntrada.ID_ROTA).isStarted());
+        assertNotNull(camel.getRoute(RotaRoteamento.ID_ENTRADA));
+        assertTrue(camel.getRouteController().getRouteStatus(RotaRoteamento.ID_ENTRADA).isStarted());
 
-        Logger jul = Logger.getLogger(RotaEntrada.class.getName());
+        Logger jul = Logger.getLogger(RotaRoteamento.class.getName());
         List<String> registros = new CopyOnWriteArrayList<>();
         CountDownLatch doisRegistros = new CountDownLatch(2);
         Handler captura = new Handler() {
@@ -135,12 +139,17 @@ class EscutaRedisCamelTest {
         assertTrue(registros.get(0).contains(PG) && registros.get(0).contains("{\"teste\":1}"), registros.get(0));
         assertTrue(registros.get(1).contains(NEO), registros.get(1));
         assertTrue(registros.get(1).contains("y".repeat(EscutaRedis.LIMITE_LOG) + "..."), registros.get(1));
-        assertTrue(registros.get(1).length() < 400, "corpo deveria estar truncado");
+        assertTrue(!registros.get(1).contains("y".repeat(EscutaRedis.LIMITE_LOG + 1)), "corpo deveria estar truncado");
     }
 
     @Test
     void construtor_publico_falha_rapido_quando_o_redis_nao_responde() throws Exception {
-        camel.addRoutes(new RotaEntrada());
+        camel.addRoutes(new RouteBuilder() {
+            @Override
+            public void configure() {
+                from(EscutaRedis.DESTINO).to("mock:crud");
+            }
+        });
         camel.start();
         // porta 1 em localhost: conexão recusada, sem depender de serviço externo
         escuta = new EscutaRedis(RedisURI.create("redis://127.0.0.1:1"), camel, List.of(PG));
