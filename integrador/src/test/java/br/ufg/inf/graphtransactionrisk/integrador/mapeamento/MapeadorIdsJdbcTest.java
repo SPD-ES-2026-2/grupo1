@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -50,6 +51,7 @@ class MapeadorIdsJdbcTest {
         when(vazio.next()).thenReturn(false);
         when(comLinha.next()).thenReturn(true);
         when(comLinha.getObject(1, UUID.class)).thenReturn(EXISTENTE);
+        when(conexao.isValid(anyInt())).thenReturn(true);
         mapeador = new MapeadorIdsJdbc(() -> conexao, () -> GERADO);
     }
 
@@ -64,7 +66,7 @@ class MapeadorIdsJdbcTest {
         verify(conexao, never()).prepareStatement(MapeadorIdsJdbc.INSERIR);
         verify(comLinha).close();
         verify(selecionar).close();
-        verify(conexao).close();
+        verify(conexao, never()).close(); // a conexão é reaproveitada
     }
 
     @Test
@@ -81,7 +83,7 @@ class MapeadorIdsJdbcTest {
         verify(inserir).setString(2, "Customer");
         verify(inserir).setLong(3, 7);
         verify(inserir).close();
-        verify(conexao).close();
+        verify(conexao, never()).close();
     }
 
     @Test
@@ -101,7 +103,7 @@ class MapeadorIdsJdbcTest {
         MapeamentoIdsException e = assertThrows(MapeamentoIdsException.class,
                 () -> mapeador.resolverOuCriar("Device", 13));
         assertTrue(e.getMessage().contains("Device pgId=13"), e.getMessage());
-        verify(conexao).close();
+        verify(conexao, never()).close(); // não foi erro de SQL: a conexão continua boa
     }
 
     @Test
@@ -146,7 +148,8 @@ class MapeadorIdsJdbcTest {
         ordem.verify(conexao).setAutoCommit(false);
         ordem.verify(marcar).executeUpdate();
         ordem.verify(conexao).commit();
-        ordem.verify(conexao).close();
+        ordem.verify(conexao).setAutoCommit(true);
+        verify(conexao, never()).close();
         verify(conexao, never()).rollback();
         assertTrue(MapeadorIdsJdbc.MARCAR_APLICADO.contains("last_occurred_at IS NULL OR last_occurred_at < ?"));
     }
@@ -162,7 +165,8 @@ class MapeadorIdsJdbcTest {
         assertTrue(!escreveu.get());
         verify(conexao).rollback();
         verify(conexao, never()).commit();
-        verify(conexao).close();
+        verify(conexao).setAutoCommit(true);
+        verify(conexao, never()).close();
     }
 
     @Test
@@ -176,7 +180,8 @@ class MapeadorIdsJdbcTest {
         assertSame(falha, e);
         verify(conexao).rollback();
         verify(conexao, never()).commit();
-        verify(conexao).close();
+        verify(conexao).setAutoCommit(true);
+        verify(conexao, never()).close();
     }
 
     @Test
@@ -208,7 +213,7 @@ class MapeadorIdsJdbcTest {
         assertTrue(MapeadorIdsJdbc.lerScript().contains("CREATE TABLE IF NOT EXISTS integracao.id_mapping"));
         assertTrue(MapeadorIdsJdbc.lerScript().contains("last_occurred_at"));
         verify(st).close();
-        verify(conexao).close();
+        verify(conexao, never()).close();
     }
 
     @Test

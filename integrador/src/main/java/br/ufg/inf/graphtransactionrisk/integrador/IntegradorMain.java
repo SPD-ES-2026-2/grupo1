@@ -36,7 +36,7 @@ public final class IntegradorMain {
     private IntegradorMain() {
     }
 
-    /** O que o integrador monta a partir da configuração; {@link #escritor} precisa ser fechado. */
+    /** O que o integrador monta a partir da configuração; {@link #escritor} e {@link #mapeador} precisam ser fechados. */
     record Componentes(EscritorNeo4j escritor, MapeadorIdsJdbc mapeador, RotaRoteamento rotas) {
     }
 
@@ -50,14 +50,16 @@ public final class IntegradorMain {
             iniciar(camel, componentes.rotas(), escuta);
         } catch (Exception e) {
             LOG.log(System.Logger.Level.ERROR, "Falha ao iniciar o integrador: " + e.getMessage(), e);
-            encerrar(escuta, camel, componentes == null ? null : componentes.escritor());
+            encerrar(escuta, camel, componentes == null ? null : componentes.escritor(),
+                    componentes == null ? null : componentes.mapeador());
             System.exit(1);
         }
 
         EscutaRedis iniciada = escuta;
         EscritorNeo4j escritor = componentes.escritor();
+        MapeadorIdsJdbc mapeador = componentes.mapeador();
         Runtime.getRuntime().addShutdownHook(
-                new Thread(() -> encerrar(iniciada, camel, escritor), "integrador-encerramento"));
+                new Thread(() -> encerrar(iniciada, camel, escritor, mapeador), "integrador-encerramento"));
         LOG.log(System.Logger.Level.INFO, "Integrador no ar. Ctrl+C para encerrar.");
         Thread.currentThread().join();
     }
@@ -68,14 +70,17 @@ public final class IntegradorMain {
      */
     static Componentes montar(ConfiguracaoMassa config) {
         EscritorNeo4j escritor = new EscritorNeo4j(config.neo4jUri(), config.neo4jUsuario(), config.neo4jSenha());
+        MapeadorIdsJdbc mapeador = null;
         try {
             escritor.preparar();
-            MapeadorIdsJdbc mapeador = MapeadorIdsJdbc.comDriverManager(
-                    config.pgUrl(), config.pgUsuario(), config.pgSenha());
+            mapeador = MapeadorIdsJdbc.comDriverManager(config.pgUrl(), config.pgUsuario(), config.pgSenha());
             mapeador.garantirEsquema();
             return new Componentes(escritor, mapeador,
                     new RotaRoteamento(Tradutores.doDesktop(), mapeador, escritor));
         } catch (RuntimeException e) {
+            if (mapeador != null) {
+                mapeador.close();
+            }
             escritor.close();
             throw e;
         }
@@ -88,8 +93,11 @@ public final class IntegradorMain {
         escuta.start();
     }
 
-    /** Fecha a escuta (para de receber e esvazia a fila), depois o Camel e por fim o Neo4j. */
-    static void encerrar(EscutaRedis escuta, CamelContext camel, EscritorNeo4j escritor) {
+    /**
+     * Fecha a escuta (para de receber e esvazia a fila), depois o Camel e por fim o Neo4j e a conexão
+     * do mapeador com o PostgreSQL. Falhas ao fechar são registradas e não interrompem as demais.
+     */
+    static void encerrar(EscutaRedis escuta, CamelContext camel, EscritorNeo4j escritor, MapeadorIdsJdbc mapeador) {
         if (escuta != null) {
             try {
                 escuta.close();
@@ -107,6 +115,13 @@ public final class IntegradorMain {
                 escritor.close();
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "Falha ao fechar o driver do Neo4j", e);
+            }
+        }
+        if (mapeador != null) {
+            try {
+                mapeador.close();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Falha ao fechar a conexão do mapeador de IDs", e);
             }
         }
     }

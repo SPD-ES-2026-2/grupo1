@@ -87,7 +87,8 @@ class IntegradorPontaAPontaTest {
             desktop.close();
         }
         if (componentes != null) {
-            IntegradorMain.encerrar(escuta, camel == null ? new DefaultCamelContext() : camel, componentes.escritor());
+            IntegradorMain.encerrar(escuta, camel == null ? new DefaultCamelContext() : camel, componentes.escritor(),
+                    componentes.mapeador());
         }
         if (!faixaLivre) {
             if (neo4j != null) {
