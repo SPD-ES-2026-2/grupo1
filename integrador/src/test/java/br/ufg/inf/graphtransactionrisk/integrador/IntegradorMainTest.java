@@ -10,6 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessados;
+import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessadosJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.massa.ConfiguracaoMassa;
@@ -29,7 +31,9 @@ class IntegradorMainTest {
     private final EscutaRedis escuta = mock(EscutaRedis.class);
     private final EscritorNeo4j escritor = mock(EscritorNeo4j.class);
     private final MapeadorIdsJdbc mapeador = mock(MapeadorIdsJdbc.class);
-    private final RotaRoteamento rotas = new RotaRoteamento(Tradutores.doDesktop(), mock(MapeadorIds.class), escritor);
+    private final RepositorioEventosProcessadosJdbc processados = mock(RepositorioEventosProcessadosJdbc.class);
+    private final RotaRoteamento rotas = new RotaRoteamento(Tradutores.doDesktop(), mock(MapeadorIds.class), escritor,
+            mock(RepositorioEventosProcessados.class));
 
     @AfterEach
     void fechar() throws Exception {
@@ -55,16 +59,18 @@ class IntegradorMainTest {
     }
 
     @Test
-    void encerrar_fecha_a_escuta_o_camel_o_neo4j_e_o_mapeador_mesmo_se_a_escuta_falhar() throws Exception {
+    void encerrar_fecha_a_escuta_o_camel_o_neo4j_o_mapeador_e_os_processados_mesmo_se_a_escuta_falhar()
+            throws Exception {
         IntegradorMain.iniciar(camel, rotas, escuta);
         doThrow(new IllegalStateException("falha ao fechar")).when(escuta).close();
 
-        assertDoesNotThrow(() -> IntegradorMain.encerrar(escuta, camel, escritor, mapeador));
+        assertDoesNotThrow(() -> IntegradorMain.encerrar(escuta, camel, escritor, mapeador, processados));
 
         verify(escuta).close();
         assertTrue(camel.isStopped());
         verify(escritor).close();
         verify(mapeador).close();
+        verify(processados).close();
     }
 
     @Test
@@ -72,9 +78,10 @@ class IntegradorMainTest {
         camel.start();
         doThrow(new IllegalStateException("driver já fechado")).when(escritor).close();
 
-        assertDoesNotThrow(() -> IntegradorMain.encerrar(null, camel, escritor, mapeador));
+        assertDoesNotThrow(() -> IntegradorMain.encerrar(null, camel, escritor, mapeador, processados));
         assertTrue(camel.isStopped());
         verify(mapeador).close();
+        verify(processados).close();
     }
 
     @Test
@@ -82,16 +89,28 @@ class IntegradorMainTest {
         camel.start();
         doThrow(new IllegalStateException("falha ao fechar")).when(mapeador).close();
 
-        assertDoesNotThrow(() -> IntegradorMain.encerrar(null, camel, escritor, mapeador));
+        assertDoesNotThrow(() -> IntegradorMain.encerrar(null, camel, escritor, mapeador, processados));
         assertTrue(camel.isStopped());
         verify(escritor).close();
+        verify(processados).close();
+    }
+
+    @Test
+    void encerrar_registra_falha_ao_fechar_os_processados_sem_propagar() throws Exception {
+        camel.start();
+        doThrow(new IllegalStateException("falha ao fechar")).when(processados).close();
+
+        assertDoesNotThrow(() -> IntegradorMain.encerrar(null, camel, escritor, mapeador, processados));
+        assertTrue(camel.isStopped());
+        verify(escritor).close();
+        verify(mapeador).close();
     }
 
     @Test
     void encerrar_sem_escuta_escritor_nem_mapeador_fecha_so_o_camel() throws Exception {
         camel.start();
 
-        IntegradorMain.encerrar(null, camel, null, null);
+        IntegradorMain.encerrar(null, camel, null, null, null);
 
         assertTrue(camel.isStopped());
     }

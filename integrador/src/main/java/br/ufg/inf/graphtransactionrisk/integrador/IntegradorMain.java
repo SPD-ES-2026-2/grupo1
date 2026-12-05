@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.integrador;
 
 import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessadosJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.massa.ConfiguracaoMassa;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
@@ -36,8 +37,12 @@ public final class IntegradorMain {
     private IntegradorMain() {
     }
 
-    /** O que o integrador monta a partir da configuração; {@link #escritor} e {@link #mapeador} precisam ser fechados. */
-    record Componentes(EscritorNeo4j escritor, MapeadorIdsJdbc mapeador, RotaRoteamento rotas) {
+    /**
+     * O que o integrador monta a partir da configuração; {@link #escritor}, {@link #mapeador} e
+     * {@link #processados} precisam ser fechados.
+     */
+    record Componentes(EscritorNeo4j escritor, MapeadorIdsJdbc mapeador,
+                       RepositorioEventosProcessadosJdbc processados, RotaRoteamento rotas) {
     }
 
     public static void main(String[] args) throws InterruptedException {
@@ -51,22 +56,25 @@ public final class IntegradorMain {
         } catch (Exception e) {
             LOG.log(System.Logger.Level.ERROR, "Falha ao iniciar o integrador: " + e.getMessage(), e);
             encerrar(escuta, camel, componentes == null ? null : componentes.escritor(),
-                    componentes == null ? null : componentes.mapeador());
+                    componentes == null ? null : componentes.mapeador(),
+                    componentes == null ? null : componentes.processados());
             System.exit(1);
         }
 
         EscutaRedis iniciada = escuta;
         EscritorNeo4j escritor = componentes.escritor();
         MapeadorIdsJdbc mapeador = componentes.mapeador();
-        Runtime.getRuntime().addShutdownHook(
-                new Thread(() -> encerrar(iniciada, camel, escritor, mapeador), "integrador-encerramento"));
+        RepositorioEventosProcessadosJdbc processados = componentes.processados();
+        Runtime.getRuntime().addShutdownHook(new Thread(
+                () -> encerrar(iniciada, camel, escritor, mapeador, processados), "integrador-encerramento"));
         LOG.log(System.Logger.Level.INFO, "Integrador no ar. Ctrl+C para encerrar.");
         Thread.currentThread().join();
     }
 
     /**
-     * Conecta ao Neo4j (criando as restrições) e ao PostgreSQL (criando o schema {@code integracao}),
-     * e monta tradutores e rotas. Se algo falhar, fecha o que já abriu e propaga a exceção.
+     * Conecta ao Neo4j (criando as restrições) e ao PostgreSQL (criando o schema {@code integracao},
+     * com {@code id_mapping} e {@code processed_event}), e monta tradutores, receptor idempotente e
+     * rotas. Se algo falhar, fecha o que já abriu e propaga a exceção.
      */
     static Componentes montar(ConfiguracaoMassa config) {
         EscritorNeo4j escritor = new EscritorNeo4j(config.neo4jUri(), config.neo4jUsuario(), config.neo4jSenha());
@@ -75,8 +83,11 @@ public final class IntegradorMain {
             escritor.preparar();
             mapeador = MapeadorIdsJdbc.comDriverManager(config.pgUrl(), config.pgUsuario(), config.pgSenha());
             mapeador.garantirEsquema();
-            return new Componentes(escritor, mapeador,
-                    new RotaRoteamento(Tradutores.doDesktop(), mapeador, escritor));
+            // conexão própria, aberta na primeira consulta (não falha aqui)
+            RepositorioEventosProcessadosJdbc processados = RepositorioEventosProcessadosJdbc.comDriverManager(
+                    config.pgUrl(), config.pgUsuario(), config.pgSenha());
+            return new Componentes(escritor, mapeador, processados,
+                    new RotaRoteamento(Tradutores.doDesktop(), mapeador, escritor, processados));
         } catch (RuntimeException e) {
             if (mapeador != null) {
                 mapeador.close();
@@ -94,10 +105,12 @@ public final class IntegradorMain {
     }
 
     /**
-     * Fecha a escuta (para de receber e esvazia a fila), depois o Camel e por fim o Neo4j e a conexão
-     * do mapeador com o PostgreSQL. Falhas ao fechar são registradas e não interrompem as demais.
+     * Fecha a escuta (para de receber e esvazia a fila), depois o Camel e por fim o Neo4j e as conexões
+     * do mapeador e do repositório de eventos processados com o PostgreSQL. Falhas ao fechar são
+     * registradas e não interrompem as demais.
      */
-    static void encerrar(EscutaRedis escuta, CamelContext camel, EscritorNeo4j escritor, MapeadorIdsJdbc mapeador) {
+    static void encerrar(EscutaRedis escuta, CamelContext camel, EscritorNeo4j escritor, MapeadorIdsJdbc mapeador,
+                         RepositorioEventosProcessadosJdbc processados) {
         if (escuta != null) {
             try {
                 escuta.close();
@@ -122,6 +135,13 @@ public final class IntegradorMain {
                 mapeador.close();
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "Falha ao fechar a conexão do mapeador de IDs", e);
+            }
+        }
+        if (processados != null) {
+            try {
+                processados.close();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Falha ao fechar a conexão dos eventos processados", e);
             }
         }
     }

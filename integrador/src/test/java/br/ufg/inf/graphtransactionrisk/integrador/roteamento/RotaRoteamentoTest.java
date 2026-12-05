@@ -22,6 +22,7 @@ import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
 import br.ufg.inf.graphtransactionrisk.common.evento.JsonEventos;
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessadosEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.ComandoNeo4j;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
@@ -45,7 +46,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
-/** Camel de verdade com os tradutores reais, mapeador em memória e escritor Neo4j simulado. */
+/**
+ * Camel de verdade com os tradutores reais, mapeador e eventos processados em memória e escritor Neo4j
+ * simulado. Cada envio gera um eventId novo; o receptor idempotente é coberto em {@link ReceptorIdempotenteTest}.
+ */
 class RotaRoteamentoTest {
 
     private static final String PG = Canais.PG_EVENTS;
@@ -54,12 +58,13 @@ class RotaRoteamentoTest {
     private final CamelContext camel = new DefaultCamelContext();
     private final MapeadorIdsEmMemoria ids = new MapeadorIdsEmMemoria();
     private final EscritorNeo4j escritor = mock(EscritorNeo4j.class);
+    private final RepositorioEventosProcessadosEmMemoria processados = new RepositorioEventosProcessadosEmMemoria();
     private ProducerTemplate produtor;
     private CapturaLog log;
 
     @BeforeEach
     void subir() throws Exception {
-        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor));
+        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, processados));
         camel.start();
         produtor = camel.createProducerTemplate();
         log = new CapturaLog(RotaRoteamento.class);
@@ -270,9 +275,9 @@ class RotaRoteamentoTest {
     @Test
     void dois_tradutores_para_a_mesma_entidade_e_erro_de_configuracao() {
         assertThrows(IllegalArgumentException.class, () -> new RotaRoteamento(
-                List.of(new TradutorCustomer(), new TradutorCustomer()), ids, escritor));
-        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), null, escritor));
-        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), ids, null));
+                List.of(new TradutorCustomer(), new TradutorCustomer()), ids, escritor, processados));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), null, escritor, processados));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), ids, null, processados));
     }
 
     @Test

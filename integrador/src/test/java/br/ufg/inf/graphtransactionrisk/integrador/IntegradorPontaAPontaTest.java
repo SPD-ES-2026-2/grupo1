@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -36,11 +38,13 @@ import org.neo4j.driver.Session;
 
 /**
  * Ponta a ponta com os serviços do docker compose: PublicadorRedis → Redis → EscutaRedis → Camel
- * (validação, roteamento, tradução, id_mapping) → Neo4j. Só roda com {@code INTEGRADOR_E2E=true};
+ * (validação, receptor idempotente, roteamento, tradução, id_mapping) → Neo4j. Só roda com
+ * {@code INTEGRADOR_E2E=true};
  * conexões como na carga de demonstração ({@code .env}) e {@code REDIS_URI} (padrão localhost).
  *
  * <p>Segurança: usa pgIds numa faixa alta (a partir de 9.000.000, sorteada por execução), confere
- * antes que a faixa está livre e, no fim, remove só os nós e as linhas de id_mapping que criou.
+ * antes que a faixa está livre e, no fim, remove só os nós e as linhas de id_mapping que criou, e as
+ * linhas de processed_event dos eventIds (novos, aleatórios) que publicou.
  */
 @EnabledIfEnvironmentVariable(named = "INTEGRADOR_E2E", matches = "true")
 class IntegradorPontaAPontaTest {
@@ -64,6 +68,7 @@ class IntegradorPontaAPontaTest {
     private PublicadorRedis desktop;
     private Driver neo4j;
     private boolean faixaLivre;
+    private final List<UUID> publicados = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void subir() throws Exception {
@@ -88,7 +93,7 @@ class IntegradorPontaAPontaTest {
         }
         if (componentes != null) {
             IntegradorMain.encerrar(escuta, camel == null ? new DefaultCamelContext() : camel, componentes.escritor(),
-                    componentes.mapeador());
+                    componentes.mapeador(), componentes.processados());
         }
         if (!faixaLivre) {
             if (neo4j != null) {
@@ -119,6 +124,13 @@ class IntegradorPontaAPontaTest {
                         "DELETE FROM integracao.id_mapping WHERE entity_type = ? AND pg_id = ?")) {
                     ps.setString(1, (String) par[0]);
                     ps.setLong(2, (Long) par[1]);
+                    ps.executeUpdate();
+                }
+            }
+            for (UUID eventId : publicados) {
+                try (PreparedStatement ps = pg.prepareStatement(
+                        "DELETE FROM integracao.processed_event WHERE event_id = ?")) {
+                    ps.setObject(1, eventId);
                     ps.executeUpdate();
                 }
             }
@@ -177,9 +189,16 @@ class IntegradorPontaAPontaTest {
                 r -> r.get("clientes").asLong() == 0 && r.get("contas").asLong() == 2 && r.get("donos").asLong() == 0);
     }
 
-    private void publicar(String tipo, String entidade, Long pgId, Map<String, Object> dados) throws Exception {
-        assertTrue(desktop.publicar(CrudOperation.doDesktop(tipo, entidade, pgId, dados)).get(5, TimeUnit.SECONDS) >= 1,
-                "ninguém assinou " + Canais.PG_EVENTS);
+    private CrudOperation publicar(String tipo, String entidade, Long pgId, Map<String, Object> dados) throws Exception {
+        CrudOperation evento = CrudOperation.doDesktop(tipo, entidade, pgId, dados);
+        republicar(evento);
+        return evento;
+    }
+
+    /** Publica o evento tal como está (mesmo eventId), como um reenvio do desktop. */
+    private void republicar(CrudOperation evento) throws Exception {
+        publicados.add(evento.eventId()); // antes de publicar: a limpeza apaga mesmo se a espera falhar
+        assertTrue(desktop.publicar(evento).get(5, TimeUnit.SECONDS) >= 1, "ninguém assinou " + Canais.PG_EVENTS);
     }
 
     private void esperar(String descricao, String cypher, Map<String, Object> params, Predicate<Record> condicao)
