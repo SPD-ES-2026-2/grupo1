@@ -16,6 +16,8 @@
     <properties>
         <neo4j-driver.version>5.28.5</neo4j-driver.version>
         <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+        <camel.version>4.24.0</camel.version>
+        <mockito.version>5.25.0</mockito.version>
     </properties>
 
     <dependencies>
@@ -35,29 +37,79 @@
             <version>${postgresql.version}</version>
             <scope>runtime</scope>
         </dependency>
+        <!--
+          Camel enxuto: motor, linguagem simple (exigida na partida do contexto) e componente
+          direct. O log das rotas usa System.Logger, por isso camel-log não entra.
+        -->
+        <dependency>
+            <groupId>org.apache.camel</groupId>
+            <artifactId>camel-core-engine</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel</groupId>
+            <artifactId>camel-core-languages</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel</groupId>
+            <artifactId>camel-direct</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <version>${mockito.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <version>${mockito.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel</groupId>
+            <artifactId>camel-mock</artifactId>
+            <version>${camel.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
 
     <build>
         <plugins>
-            <!-- Carga de demonstração: mvn -pl integrador exec:java@carga-demo -->
+            <!--
+              Carga de demonstração: mvn -pl integrador exec:java@carga-demo
+              Integrador (Redis -> Camel):  mvn -pl integrador exec:java@integrador
+            -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>${exec-maven-plugin.version}</version>
-                <configuration>
-                    <mainClass>br.ufg.inf.graphtransactionrisk.integrador.massa.CargaDemo</mainClass>
-                </configuration>
                 <executions>
                     <execution>
                         <id>carga-demo</id>
                         <goals>
                             <goal>java</goal>
                         </goals>
+                        <configuration>
+                            <mainClass>br.ufg.inf.graphtransactionrisk.integrador.massa.CargaDemo</mainClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>integrador</id>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>br.ufg.inf.graphtransactionrisk.integrador.IntegradorMain</mainClass>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>
