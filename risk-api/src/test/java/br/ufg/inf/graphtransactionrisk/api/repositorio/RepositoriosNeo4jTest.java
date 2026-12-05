@@ -13,6 +13,7 @@ import br.ufg.inf.graphtransactionrisk.api.modelo.Transacao;
 import br.ufg.inf.graphtransactionrisk.api.modelo.UsoDispositivo;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.neo4j.test.autoconfigure.DataNeo4jTest;
@@ -142,15 +143,22 @@ class RepositoriosNeo4jTest {
     }
 
     @Test
-    void gravarDecisaoCriaATransacaoSeAindaNaoFoiSincronizada() {
-        String id = transacoes.gravarDecisao("t-3", 70, Decisao.BLOQUEAR);
+    void gravarDecisaoGravaEmTransacaoExistente() {
+        transacoes.save(new Transacao("t-3"));
 
-        Transacao lida = transacoes.findById(id).orElseThrow();
+        Optional<String> id = transacoes.gravarDecisao("t-3", 70, Decisao.BLOQUEAR);
 
-        assertEquals("t-3", id);
+        Transacao lida = transacoes.findById("t-3").orElseThrow();
+        assertEquals("t-3", id.orElseThrow());
         assertEquals(70, lida.getScore());
         assertEquals(Decisao.BLOQUEAR, lida.getDecision());
         assertNotNull(lida.getEvaluatedAt());
+    }
+
+    @Test
+    void gravarDecisaoNaoCriaTransacaoInexistente() {
+        assertTrue(transacoes.gravarDecisao("nao-existe", 70, Decisao.BLOQUEAR).isEmpty());
+        assertTrue(transacoes.findById("nao-existe").isEmpty(), "não pode criar nó solto");
     }
 
     @Test

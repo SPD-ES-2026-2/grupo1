@@ -17,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.neo4j.test.autoconfigure.DataNeo4jTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.neo4j.core.Neo4jClient;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -28,6 +30,8 @@ import org.testcontainers.neo4j.Neo4jContainer;
  */
 @DataNeo4jTest
 @Import(InvestigacaoServico.class)
+// Sem transação de teste: a consulta de ciclos usa uma sessão própria do driver, que só vê dados confirmados.
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Testcontainers(disabledWithoutDocker = true)
 class InvestigacaoServicoTest {
 
@@ -131,6 +135,25 @@ class InvestigacaoServicoTest {
         assertEquals("Ana", r.stream().filter(c -> c.conta().equals("S1")).findFirst().orElseThrow().titular());
         assertTrue(r.stream().filter(c -> !c.conta().equals("S1")).allMatch(c -> c.titular() == null));
         assertTrue(servico.contasDoDispositivo("inexistente").isEmpty());
+    }
+
+    @Test
+    void dispositivoEsbocoSemFingerprintApareceComIdENaoQuebra() {
+        // O integrador cria "esboços" só com o id quando account_device.linked chega antes de device.created.
+        neo4j.query("""
+                CREATE (d:Device {id: 'esboco-1'})
+                WITH d
+                UNWIND ['E1','E2'] AS c
+                MERGE (a:Account {id: c}) MERGE (a)-[:USES_DEVICE]->(d)""").run();
+
+        DispositivoCompartilhado esboco = servico.dispositivosCompartilhados(2).stream()
+                .filter(d -> "esboco-1".equals(d.id())).findFirst().orElseThrow();
+
+        assertEquals(null, esboco.fingerprint(), "sem fingerprint deve ser nulo, não a string \"null\"");
+        assertEquals(2, esboco.qtdContas());
+        assertEquals(2, servico.contasDoDispositivo("esboco-1").size(), "busca pelo id");
+        assertEquals(4, servico.contasDoDispositivo("dev-compartilhado-01").size(), "busca pelo fingerprint");
+        assertEquals("id-dev-compartilhado-01", servico.dispositivosCompartilhados(4).get(0).id());
     }
 
     @Test

@@ -4,9 +4,15 @@ import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.Ciclo;
 import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.ContaDoDispositivo;
 import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.ContaLaranja;
 import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.DispositivoCompartilhado;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import org.neo4j.driver.Driver;
+import org.neo4j.driver.Session;
+import org.neo4j.driver.TransactionConfig;
 import org.neo4j.driver.Value;
+import org.neo4j.driver.exceptions.ClientException;
 import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Service;
 
@@ -15,11 +21,25 @@ import org.springframework.stereotype.Service;
 public class InvestigacaoServico {
 
     public static final int MAX_TRANSFERENCIAS = 6;
+    private static final String CODIGO_TEMPO_ESGOTADO = "Neo.ClientError.Transaction.TransactionTimedOut";
+
+    /** Tempo máximo padrão (s) das consultas de ciclo, que crescem exponencialmente com o limite de saltos. */
+    public static final int TEMPO_LIMITE_CICLOS_PADRAO_S = 10;
 
     private final Neo4jClient neo4j;
+    private final Driver driver;
+    private final TransactionConfig configCiclos;
 
-    public InvestigacaoServico(Neo4jClient neo4j) {
+    public InvestigacaoServico(Neo4jClient neo4j, Driver driver,
+            @org.springframework.beans.factory.annotation.Value("${risco.investigacao.tempo-limite-ciclos-s:"
+                    + TEMPO_LIMITE_CICLOS_PADRAO_S + "}") int tempoLimiteCiclosS) {
         this.neo4j = neo4j;
+        this.driver = driver;
+        // O timeout é aplicado pelo servidor Neo4j, que interrompe a consulta. O timeout de transação do
+        // Spring não chega ao servidor, por isso a consulta de ciclos usa o driver diretamente.
+        this.configCiclos = TransactionConfig.builder()
+                .withTimeout(Duration.ofSeconds(tempoLimiteCiclosS))
+                .build();
     }
 
     /** 7.1: dispositivos usados por pelo menos {@code minContas} contas, do mais compartilhado ao menos. */
@@ -28,32 +48,33 @@ public class InvestigacaoServico {
                         MATCH (d:Device)<-[:USES_DEVICE]-(a:Account)
                         WITH d, collect(DISTINCT a) AS contas
                         WHERE size(contas) >= $minContas
-                        RETURN d.fingerprint AS dispositivo,
+                        RETURN d.id AS id,
+                               d.fingerprint AS fingerprint,
                                size(contas)  AS qtdContas,
                                [c IN contas | c.id] AS contas
-                        ORDER BY qtdContas DESC, dispositivo""")
+                        ORDER BY qtdContas DESC, coalesce(d.fingerprint, d.id)""")
                 .bind(minContas).to("minContas")
                 .fetchAs(DispositivoCompartilhado.class)
                 .mappedBy((tipos, r) -> new DispositivoCompartilhado(
-                        r.get("dispositivo").asString(),
+                        texto(r.get("id")),
+                        texto(r.get("fingerprint")),
                         r.get("qtdContas").asLong(),
                         r.get("contas").asList(Value::asString)))
                 .all());
     }
 
-    /** 7.1: contas ligadas ao dispositivo, com seus titulares. */
-    public List<ContaDoDispositivo> contasDoDispositivo(String fingerprint) {
+    /** 7.1: contas ligadas ao dispositivo (identificado pelo {@code id} ou pelo fingerprint), com titulares. */
+    public List<ContaDoDispositivo> contasDoDispositivo(String dispositivo) {
         return List.copyOf(neo4j.query("""
-                        MATCH (d:Device {fingerprint: $fingerprint})<-[:USES_DEVICE]-(a:Account)
+                        MATCH (d:Device)<-[:USES_DEVICE]-(a:Account)
+                        WHERE d.id = $dispositivo OR d.fingerprint = $dispositivo
                         OPTIONAL MATCH (c:Customer)-[:OWNS]->(a)
                         RETURN a.id AS conta, a.number AS numero, c.name AS titular
                         ORDER BY numero""")
-                .bind(fingerprint).to("fingerprint")
+                .bind(dispositivo).to("dispositivo")
                 .fetchAs(ContaDoDispositivo.class)
                 .mappedBy((tipos, r) -> new ContaDoDispositivo(
-                        r.get("conta").asString(),
-                        r.get("numero").isNull() ? null : r.get("numero").asString(),
-                        r.get("titular").isNull() ? null : r.get("titular").asString()))
+                        texto(r.get("conta")), texto(r.get("numero")), texto(r.get("titular"))))
                 .all());
     }
 
@@ -79,15 +100,20 @@ public class InvestigacaoServico {
                        reduce(total = 0.0, tx IN t | total + tx.amount) AS valorTotal
                 ORDER BY valorTotal DESC
                 LIMIT $limite""".formatted(minTransferencias, maxTransferencias);
-        return List.copyOf(neo4j.query(consulta)
-                .bind(desde.toString()).to("desde")
-                .bind(limite).to("limite")
-                .fetchAs(Ciclo.class)
-                .mappedBy((tipos, r) -> new Ciclo(
-                        r.get("ciclo").asList(Value::asString),
-                        r.get("qtdTransferencias").asLong(),
-                        r.get("valorTotal").asDouble()))
-                .all());
+        try (Session sessao = driver.session()) {
+            return sessao.executeRead(tx -> tx
+                    .run(consulta, Map.<String, Object>of("desde", desde.toString(), "limite", limite))
+                    .list(r -> new Ciclo(
+                            r.get("ciclo").asList(Value::asString),
+                            r.get("qtdTransferencias").asLong(),
+                            r.get("valorTotal").asDouble())),
+                    configCiclos);
+        } catch (ClientException e) {
+            if (e.code() != null && e.code().startsWith(CODIGO_TEMPO_ESGOTADO)) {
+                throw new ConsultaDemoradaException("A consulta de ciclos excedeu o tempo máximo", e);
+            }
+            throw e;
+        }
     }
 
     /**
@@ -120,5 +146,10 @@ public class InvestigacaoServico {
                         r.get("totalSaida").asDouble(),
                         r.get("razaoRepasse").asDouble()))
                 .all());
+    }
+
+    /** Texto do valor, ou nulo se ausente (o driver devolve a string "null" para {@code asString()}). */
+    private static String texto(Value valor) {
+        return valor.isNull() ? null : valor.asString();
     }
 }

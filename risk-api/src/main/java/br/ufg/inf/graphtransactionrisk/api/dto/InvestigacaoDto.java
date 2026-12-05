@@ -7,8 +7,11 @@ public final class InvestigacaoDto {
 
     private InvestigacaoDto() { }
 
-    /** Dispositivo usado por várias contas. */
-    public record DispositivoCompartilhado(String fingerprint, long qtdContas, List<String> contas) { }
+    /**
+     * Dispositivo usado por várias contas. O {@code fingerprint} é nulo em dispositivos "esboço" que o
+     * integrador cria só com o {@code id}; use o {@code id} para consultá-los.
+     */
+    public record DispositivoCompartilhado(String id, String fingerprint, long qtdContas, List<String> contas) { }
 
     /** Conta ligada a um dispositivo suspeito, com o titular (se houver). */
     public record ContaDoDispositivo(String conta, String numero, String titular) { }

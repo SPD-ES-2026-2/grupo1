@@ -15,6 +15,7 @@ import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.Ciclo;
 import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.ContaDoDispositivo;
 import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.ContaLaranja;
 import br.ufg.inf.graphtransactionrisk.api.dto.InvestigacaoDto.DispositivoCompartilhado;
+import br.ufg.inf.graphtransactionrisk.api.servico.ConsultaDemoradaException;
 import br.ufg.inf.graphtransactionrisk.api.servico.InvestigacaoServico;
 import java.time.Instant;
 import java.util.List;
@@ -36,7 +37,7 @@ class InvestigacaoControladorTest {
     @Test
     void dispositivosCompartilhadosUsaPadraoDeDuasContas() throws Exception {
         when(servico.dispositivosCompartilhados(2))
-                .thenReturn(List.of(new DispositivoCompartilhado("fp-1", 3, List.of("a", "b", "c"))));
+                .thenReturn(List.of(new DispositivoCompartilhado("d1", "fp-1", 3, List.of("a", "b", "c"))));
 
         mvc.perform(get("/investigation/shared-devices"))
                 .andExpect(status().isOk())
@@ -62,8 +63,8 @@ class InvestigacaoControladorTest {
     }
 
     @Test
-    void ciclosUsaPadroesTresASeis() throws Exception {
-        when(servico.ciclos(any(Instant.class), eq(3), eq(6), eq(50)))
+    void ciclosUsaPadroesTresACinco() throws Exception {
+        when(servico.ciclos(any(Instant.class), eq(3), eq(5), eq(50)))
                 .thenReturn(List.of(new Ciclo(List.of("a", "b", "a"), 2, 100.0)));
 
         mvc.perform(get("/investigation/cycles"))
@@ -91,6 +92,14 @@ class InvestigacaoControladorTest {
         mvc.perform(get("/investigation/cycles?limit=1000")).andExpect(status().isBadRequest());
         mvc.perform(get("/investigation/cycles?since=ontem")).andExpect(status().isBadRequest());
         verifyNoInteractions(servico);
+    }
+
+    @Test
+    void ciclosDemoradosRespondem503() throws Exception {
+        when(servico.ciclos(any(Instant.class), anyInt(), anyInt(), anyInt()))
+                .thenThrow(new ConsultaDemoradaException("tempo esgotado", null));
+
+        mvc.perform(get("/investigation/cycles")).andExpect(status().isServiceUnavailable());
     }
 
     @Test

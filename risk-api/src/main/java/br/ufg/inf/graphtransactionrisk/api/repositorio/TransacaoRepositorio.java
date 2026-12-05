@@ -11,17 +11,19 @@ public interface TransacaoRepositorio extends Neo4jRepository<Transacao, String>
 
     Optional<Transacao> findByPgId(Long pgId);
 
-    // MERGE porque a transação pode ainda não ter sido sincronizada pelo integrador (modelo-grafo.md, 7.4).
+    // MATCH (e não MERGE): só grava em transação que já existe no grafo, sem criar nós soltos que o
+    // integrador nunca sincronizaria (diagrama de sequência da avaliação, passo "gravar decisão").
     @Query("""
-            MERGE (t:Transaction {id: $txId})
+            MATCH (t:Transaction {id: $txId})
             SET t.score = $score,
                 t.decision = $decision,
                 t.evaluatedAt = datetime()
             RETURN t.id""")
-    String gravarDecisao(@Param("txId") String txId, @Param("score") int score,
-                         @Param("decision") String decision);
+    Optional<String> gravarDecisao(@Param("txId") String txId, @Param("score") int score,
+                                   @Param("decision") String decision);
 
-    default String gravarDecisao(String txId, int score, Decisao decisao) {
+    /** Grava score e decisão; devolve o id da transação, ou vazio se ela não existe no grafo. */
+    default Optional<String> gravarDecisao(String txId, int score, Decisao decisao) {
         return gravarDecisao(txId, score, decisao.name());
     }
 }
