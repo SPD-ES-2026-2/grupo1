@@ -256,10 +256,10 @@ WHERE o.id <> $contaId
 RETURN count(DISTINCT o) AS outrasContas;
 ```
 
-**Gravar o resultado da avaliação:** a transação avaliada pode ainda não ter sido sincronizada pelo integrador, então a escrita usa `MERGE`; o integrador completa os demais campos depois, pelo upsert da seção 6.3.
+**Gravar o resultado da avaliação:** a escrita usa `MATCH`, e não `MERGE`: só grava em uma transação que já existe no grafo (sincronizada pelo integrador). Assim uma avaliação de transação desconhecida não cria um nó solto que o integrador nunca completaria; nesse caso a consulta não devolve linhas.
 
 ```cypher
-MERGE (t:Transaction {id: $txId})
+MATCH (t:Transaction {id: $txId})
 SET t.score = $score,
     t.decision = $decision,
     t.evaluatedAt = datetime()

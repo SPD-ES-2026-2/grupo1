@@ -10,8 +10,4 @@ final class Erros {
     static ResponseStatusException naoEncontrado(String recurso, String id) {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, recurso + " não encontrado: " + id);
     }
-
-    static ResponseStatusException conflito(String recurso, String id) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, recurso + " já existe: " + id);
-    }
 }
