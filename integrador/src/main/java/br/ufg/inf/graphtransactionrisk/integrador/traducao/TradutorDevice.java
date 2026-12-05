@@ -11,11 +11,12 @@ import java.util.UUID;
 /**
  * {@code device.created/updated/deleted} → nó {@code Device}.
  *
- * <p>Diferente da seção 6.4 de docs/modelo-grafo.md (que junta dispositivo e uso e faz MERGE por
- * {@code fingerprint}), aqui o MERGE é pelo {@code id}: um {@code account_device.linked} que chegue
- * antes cria o dispositivo "esboço" só com o {@code id}, e um MERGE por {@code fingerprint} criaria
- * um segundo nó com o mesmo {@code id}, violando a restrição {@code device_id}. O mesmo fingerprint
- * continua com um só UUID porque o {@code pgId} do dispositivo é único e o mapeamento é estável.
+ * <p>Como na seção 6.4 de docs/modelo-grafo.md, o MERGE é pelo {@code id}: um
+ * {@code account_device.linked} que chegue antes cria o dispositivo "esboço" só com o {@code id}, e
+ * um MERGE por {@code fingerprint} não o encontraria e criaria um segundo nó com o mesmo {@code id},
+ * violando a restrição {@code device_id}. O {@code fingerprint} mantém a restrição de unicidade; como
+ * o desktop o declara único no PostgreSQL, um fingerprint corresponde a um único {@code pgId} e,
+ * pelo mapeamento, a um único UUID.
  * O desktop hoje não publica {@code device.deleted}; ele é aceito para quando publicar.
  */
 public final class TradutorDevice extends TradutorEntidade<Device> {
