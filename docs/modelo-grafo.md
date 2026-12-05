@@ -23,7 +23,7 @@
 | | `number`, `status` | string | `status` ∈ {ATIVA, BLOQUEADA, ENCERRADA} |
 | | `openedAt` | datetime | data real de abertura (vem do evento) |
 | `Device` | `id` | string (UUID) | único |
-| | `fingerprint` | string | único; é a chave de identificação do dispositivo |
+| | `fingerprint` | string | único (restrição `device_fingerprint`); ausente no nó "esboço". A identificação é pelo `id` (seção 6.4) |
 | | `pgId` | inteiro | |
 | | `os` | string | opcional |
 | | `firstSeenAt` | datetime | |
@@ -144,22 +144,43 @@ MERGE (o)-[:SENT]->(t)
 MERGE (t)-[:RECEIVED_BY]->(d);
 ```
 
-### 6.4 Uso de dispositivo
+### 6.4 Dispositivo e uso de dispositivo
 
-O dispositivo é identificado pelo `fingerprint`. O integrador deve usar sempre o mesmo UUID canônico para um mesmo `fingerprint` (ver o ponto em aberto 4 da seção 8); o `id` só é gravado na criação.
+Como os demais nós, o dispositivo é identificado pelo `id` (`MERGE` por `id`). Um `account_device.linked` pode chegar antes do `device.created`. Nesse caso, o vínculo cria o dispositivo "esboço" só com o `id`, e o `device.created` completa esse mesmo nó. Um `MERGE` por `fingerprint` não encontraria o esboço (que ainda não tem `fingerprint`) e criaria um segundo nó com o mesmo `id`, violando a restrição `device_id`.
+
+O `fingerprint` mantém a restrição de unicidade (seção 5). Como o desktop declara `fingerprint` `UNIQUE` no PostgreSQL, um fingerprint corresponde a um único `pgId` e, pelo mapeamento de IDs ([mapeamento-ids.md](mapeamento-ids.md)), a um único UUID.
+
+Dispositivo (`device.created` e `device.updated`):
 
 ```cypher
-// Parâmetros: $deviceId, $pgId, $fingerprint, $os, $accountId, $seenAt
-MERGE (dv:Device {fingerprint: $fingerprint})
-  ON CREATE SET dv.id = $deviceId, dv.firstSeenAt = datetime($seenAt)
+// Parâmetros: $id, $pgId, $fingerprint, $os, $firstSeenAt
+MERGE (dv:Device {id: $id})
 SET dv.pgId = $pgId,
-    dv.os = $os
-WITH dv
-MERGE (a:Account {id: $accountId})
-MERGE (a)-[u:USES_DEVICE]->(dv)
-  ON CREATE SET u.firstSeen = datetime($seenAt)
-SET u.lastSeen = datetime($seenAt);
+    dv.fingerprint = $fingerprint,
+    dv.os = $os,
+    dv.firstSeenAt = datetime($firstSeenAt);
 ```
+
+Uso do dispositivo pela conta (`account_device.linked`); conta e dispositivo que ainda não chegaram viram nós "esboço", e `firstSeen` só é gravado na criação do relacionamento:
+
+```cypher
+// Parâmetros: $accountId, $deviceId, $firstSeen, $lastSeen
+MERGE (a:Account {id: $accountId})
+MERGE (dv:Device {id: $deviceId})
+MERGE (a)-[u:USES_DEVICE]->(dv)
+  ON CREATE SET u.firstSeen = datetime($firstSeen)
+SET u.lastSeen = datetime($lastSeen);
+```
+
+Fim do uso (`account_device.unlinked`):
+
+```cypher
+// Parâmetros: $accountId, $deviceId
+MATCH (:Account {id: $accountId})-[u:USES_DEVICE]->(:Device {id: $deviceId})
+DELETE u;
+```
+
+`device.deleted` remove o nó e seus relacionamentos (`MATCH (n:Device {id: $id}) DETACH DELETE n`), mantendo o mapeamento (regra 6 de [mapeamento-ids.md](mapeamento-ids.md)). Os comandos de um evento rodam numa única transação do Neo4j.
 
 ## 7. Consultas de investigação
 
@@ -171,13 +192,14 @@ Dispositivos usados por duas ou mais contas (`$minContas`, padrão 2):
 MATCH (d:Device)<-[:USES_DEVICE]-(a:Account)
 WITH d, collect(DISTINCT a) AS contas
 WHERE size(contas) >= $minContas
-RETURN d.fingerprint AS dispositivo,
+RETURN d.id          AS dispositivo,
+       d.fingerprint AS fingerprint,   // nulo enquanto o dispositivo for "esboço"
        size(contas)  AS qtdContas,
        [c IN contas | c.id] AS contas
 ORDER BY qtdContas DESC;
 ```
 
-Contas ligadas a um dispositivo suspeito, com seus titulares:
+Contas ligadas a um dispositivo suspeito, com seus titulares (pelo `fingerprint`, que é único; para um dispositivo ainda "esboço", use `{id: $deviceId}`):
 
 ```cypher
 MATCH (d:Device {fingerprint: $fingerprint})<-[:USES_DEVICE]-(a:Account)
