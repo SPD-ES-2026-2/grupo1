@@ -14,4 +14,8 @@ final class Erros {
     static ResponseStatusException conflito(String recurso, String id) {
         return new ResponseStatusException(HttpStatus.CONFLICT, recurso + " já existe: " + id);
     }
+
+    static ResponseStatusException requisicaoInvalida(String mensagem) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, mensagem);
+    }
 }

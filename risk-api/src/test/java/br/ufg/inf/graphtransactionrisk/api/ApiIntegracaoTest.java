@@ -158,4 +158,30 @@ class ApiIntegracaoTest {
                 .andExpect(jsonPath("$.decision").value("REVISAR"))
                 .andExpect(jsonPath("$.evaluatedAt").isNotEmpty());
     }
+
+    @Test
+    void investigaDispositivoCompartilhadoPeloEndpoint() throws Exception {
+        enviar("POST", "/customers", """
+                {"id":"c1","name":"Ana","document":"123"}""");
+        enviar("POST", "/accounts", """
+                {"id":"a1","number":"1","clienteId":"c1"}""");
+        enviar("POST", "/accounts", """
+                {"id":"a2","number":"2"}""");
+        enviar("POST", "/devices", """
+                {"id":"d1","fingerprint":"fp-1"}""");
+        enviar("POST", "/accounts/a1/devices", """
+                {"dispositivoId":"d1"}""");
+        enviar("POST", "/accounts/a2/devices", """
+                {"dispositivoId":"d1"}""");
+
+        mvc.perform(get("/investigation/shared-devices"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].fingerprint").value("fp-1"))
+                .andExpect(jsonPath("$[0].qtdContas").value(2));
+        mvc.perform(get("/investigation/shared-devices/fp-1/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].titular").value("Ana"));
+    }
 }
