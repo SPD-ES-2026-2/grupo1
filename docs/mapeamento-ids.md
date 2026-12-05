@@ -25,7 +25,11 @@ CREATE TABLE integracao.processed_event (
 ```
 
 - `id_mapping` liga cada entidade (`entity_type` + `pg_id`) ao seu UUID canônico. `last_occurred_at` guarda o `occurredAt` do último evento aplicado à entidade (nulo enquanto nenhum foi aplicado).
-- `processed_event` guarda os eventos já tratados, para garantir idempotência ([esquema-eventos.md](esquema-eventos.md)).
+- `processed_event` guarda os eventos já tratados, para garantir idempotência ([esquema-eventos.md](esquema-eventos.md)). O receptor idempotente segue esta ordem:
+  1. **Verifica na entrada.** Depois de validar o envelope e antes da tradução, o integrador consulta o `eventId` em `processed_event`. Se ele já estiver lá, o evento é descartado como duplicado (registrado em log), sem tradução nem escrita no destino.
+  2. **Registra depois da escrita.** O `eventId` só é gravado (`INSERT ... ON CONFLICT DO NOTHING`) depois que a escrita no destino terminou sem erro. Evento descartado por ser mais antigo que o último aplicado (regra 7) também conta como tratado e é registrado.
+  3. **Falha não registra.** Evento inválido ou que falha na tradução ou na escrita (por exemplo, Neo4j fora do ar) não é registrado, para poder ser reprocessado quando houver *retry* (issue #42).
+  4. **Só `spd.pg.events` por enquanto.** Eventos de `spd.neo.events` ainda não têm tratamento e não são registrados; o controle passa a valer para eles quando forem tratados.
 - `AccountDevice` não tem ID próprio: é identificada por (`accountId`, `deviceId`) e fica fora do `id_mapping`.
 
 ## Regras
