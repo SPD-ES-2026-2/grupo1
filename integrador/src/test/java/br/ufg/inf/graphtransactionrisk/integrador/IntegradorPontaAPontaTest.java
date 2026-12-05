@@ -24,6 +24,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.apache.camel.CamelContext;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.junit.jupiter.api.AfterEach;
@@ -69,6 +72,27 @@ class IntegradorPontaAPontaTest {
     private Driver neo4j;
     private boolean faixaLivre;
     private final List<UUID> publicados = new CopyOnWriteArrayList<>();
+    private final List<String> logReceptor = new CopyOnWriteArrayList<>();
+    private final Logger julReceptor = Logger.getLogger(VERIFICADOR);
+    private final Handler capturaReceptor = new Handler() {
+        @Override
+        public void publish(LogRecord r) {
+            if (r.getParameters() != null) {
+                logReceptor.add(java.text.MessageFormat.format(r.getMessage(), r.getParameters()));
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+
+    /** Logger (JUL, via System.Logger) do VerificadorDuplicata, que é interno ao pacote roteamento. */
+    private static final String VERIFICADOR = "br.ufg.inf.graphtransactionrisk.integrador.roteamento.VerificadorDuplicata";
 
     @BeforeEach
     void subir() throws Exception {
@@ -79,6 +103,7 @@ class IntegradorPontaAPontaTest {
         componentes = IntegradorMain.montar(config); // aplica schema-integracao.sql e as restrições
         assertEquals(0, linhasNaFaixa(), "faixa de pgIds do teste já está em uso: abortando sem tocar em nada");
         faixaLivre = true;
+        julReceptor.addHandler(capturaReceptor);
 
         camel = new DefaultCamelContext();
         escuta = new EscutaRedis(RedisURI.create(redis), camel, IntegradorMain.CANAIS);
@@ -88,6 +113,7 @@ class IntegradorPontaAPontaTest {
 
     @AfterEach
     void limpar() throws Exception {
+        julReceptor.removeHandler(capturaReceptor);
         if (desktop != null) {
             desktop.close();
         }
@@ -199,6 +225,83 @@ class IntegradorPontaAPontaTest {
     private void republicar(CrudOperation evento) throws Exception {
         publicados.add(evento.eventId()); // antes de publicar: a limpeza apaga mesmo se a espera falhar
         assertTrue(desktop.publicar(evento).get(5, TimeUnit.SECONDS) >= 1, "ninguém assinou " + Canais.PG_EVENTS);
+    }
+
+    private void esperarDuplicataNoLog(UUID eventId) throws InterruptedException {
+        long limite = System.currentTimeMillis() + ESPERA_MS;
+        while (System.currentTimeMillis() < limite) {
+            if (logReceptor.stream().anyMatch(t -> t.contains(eventId.toString()) && t.contains("duplicado"))) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        fail("Em " + ESPERA_MS + " ms o receptor não registrou a duplicata de " + eventId + ". Log: " + logReceptor);
+    }
+
+    private long linhasProcessadas(UUID eventId) throws Exception {
+        try (Connection pg = conectar();
+             PreparedStatement ps = pg.prepareStatement(
+                     "SELECT count(*) FROM integracao.processed_event WHERE event_id = ?")) {
+            ps.setObject(1, eventId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    private long contar(String cypher, Map<String, Object> params) {
+        try (Session s = neo4j.session()) {
+            return s.run(cypher, params).single().get(0).asLong();
+        }
+    }
+
+    @Test
+    void reenvio_do_mesmo_evento_nao_duplica_nos_nem_relacionamentos_e_e_registrado_uma_vez() throws Exception {
+        String agora = Instant.now().toString();
+        CrudOperation clienteCriado = publicar("customer.created", "Customer", cliente,
+                dados("name", "E2E Reenvio", "document", "e2e-" + base, "createdAt", agora));
+        republicar(clienteCriado);
+        publicar("account.created", "Account", contaA,
+                dados("customerPgId", cliente, "number", "E2E-" + base + "A", "status", "ATIVA", "openedAt", agora));
+        publicar("account.created", "Account", contaB,
+                dados("customerPgId", cliente, "number", "E2E-" + base + "B", "status", "ATIVA", "openedAt", agora));
+        CrudOperation transacaoCriada = publicar("transaction.created", "Transaction", transacao,
+                dados("originAccountPgId", contaA, "destinationAccountPgId", contaB,
+                        "amount", "10.00", "currency", "BRL", "timestamp", agora, "channel", "app"));
+        republicar(transacaoCriada);
+
+        // a segunda entrega de cada um foi reconhecida como duplicata (e não como OBSOLETO, que viria
+        // do controle de ordem se o receptor não existisse)
+        esperarDuplicataNoLog(clienteCriado.eventId());
+        esperarDuplicataNoLog(transacaoCriada.eventId());
+        esperar("transferência A → B gravada",
+                "MATCH (:Account {pgId: $a})-[:SENT]->(t:Transaction {pgId: $t})-[:RECEIVED_BY]->(:Account {pgId: $b}) "
+                        + "RETURN count(t) AS n",
+                Map.of("a", contaA, "b", contaB, "t", transacao), r -> r.get("n").asLong() == 1);
+
+        Map<String, Object> p = Map.of("c", cliente, "a", contaA, "b", contaB, "t", transacao);
+        assertEquals(1, contar("MATCH (c:Customer {pgId: $c}) RETURN count(c)", p), "nós Customer");
+        assertEquals(1, contar("MATCH (t:Transaction {pgId: $t}) RETURN count(t)", p), "nós Transaction");
+        assertEquals(2, contar("MATCH (:Customer {pgId: $c})-[o:OWNS]->(:Account) RETURN count(o)", p), "OWNS");
+        assertEquals(1, contar("MATCH (:Account {pgId: $a})-[s:SENT]->(:Transaction {pgId: $t}) RETURN count(s)", p),
+                "SENT");
+        assertEquals(1, contar("MATCH (:Transaction {pgId: $t})-[r:RECEIVED_BY]->(:Account {pgId: $b}) RETURN count(r)",
+                p), "RECEIVED_BY");
+        assertEquals(1, linhasProcessadas(clienteCriado.eventId()), "processed_event do customer.created");
+        assertEquals(1, linhasProcessadas(transacaoCriada.eventId()), "processed_event do transaction.created");
+
+        // um evento novo da mesma entidade continua sendo aplicado
+        CrudOperation atualizado = publicar("customer.updated", "Customer", cliente,
+                dados("name", "E2E Reenvio Atualizado", "document", "e2e-" + base, "createdAt", agora));
+        esperar("nome atualizado depois do reenvio",
+                "MATCH (c:Customer {pgId: $c}) RETURN c.name AS nome", Map.of("c", cliente),
+                r -> "E2E Reenvio Atualizado".equals(r.get("nome").asString()));
+        long limite = System.currentTimeMillis() + ESPERA_MS;
+        while (linhasProcessadas(atualizado.eventId()) == 0 && System.currentTimeMillis() < limite) {
+            Thread.sleep(100);
+        }
+        assertEquals(1, linhasProcessadas(atualizado.eventId()), "processed_event do customer.updated");
     }
 
     private void esperar(String descricao, String cypher, Map<String, Object> params, Predicate<Record> condicao)
