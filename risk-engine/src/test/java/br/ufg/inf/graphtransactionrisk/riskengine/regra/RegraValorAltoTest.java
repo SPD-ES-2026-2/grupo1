@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.riskengine.regra;
 
 import br.ufg.inf.graphtransactionrisk.riskengine.Transacoes;
 import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,5 +32,19 @@ class RegraValorAltoTest {
     void temCodigoEPesoDoCatalogo() {
         assertEquals("VALOR_ALTO", regra.codigo());
         assertEquals(30, regra.peso());
+    }
+
+    @Test
+    void escalaDoValorNaoImporta() {
+        assertTrue(regra.dispara(Transacoes.comValor("5000.000")));
+        assertFalse(regra.dispara(Transacoes.comValor("4999.999")));
+    }
+
+    @Test
+    void usaLimiteConfigurado() {
+        RegraValorAlto configurada = new RegraValorAlto(new BigDecimal("1000"));
+
+        assertTrue(configurada.dispara(Transacoes.comValor("1000.00")));
+        assertFalse(configurada.dispara(Transacoes.comValor("999.99")));
     }
 }

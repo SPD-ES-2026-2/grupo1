@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -167,6 +168,125 @@ class MotorRiscoTest {
         @Override
         public boolean dispara(Transacao transacao) {
             return resultado.obter();
+        }
+    }
+
+    @Test
+    void parametrosPadraoSeguemOCatalogo() {
+        assertEquals(Duration.ofMillis(300), MotorRisco.TEMPO_LIMITE_PADRAO);
+        assertEquals(40, MotorRisco.LIMITE_REVISAR_PADRAO);
+        assertEquals(70, MotorRisco.LIMITE_BLOQUEAR_PADRAO);
+        assertEquals(100, MotorRisco.SCORE_MAXIMO);
+    }
+
+    @Test
+    void semRegrasAprovaComScoreZero() {
+        AvaliacaoRisco avaliacao = new MotorRisco(List.of()).avaliar(TRANSACAO);
+
+        assertEquals(0, avaliacao.score());
+        assertEquals(Decisao.APROVAR, avaliacao.decisao());
+        assertTrue(avaliacao.completa());
+    }
+
+    @Test
+    void usaOsLimitesConfigurados() {
+        MotorRisco motor = new MotorRisco(List.of(regra("A", 30, true)), Duration.ofMillis(300), 20, 30,
+                Runnable::run);
+
+        assertEquals(Decisao.BLOQUEAR, motor.avaliar(TRANSACAO).decisao());
+    }
+
+    @Test
+    void executaAsRegrasEmParalelo() {
+        // cada regra só dispara se as três estiverem rodando ao mesmo tempo
+        int quantidade = 3;
+        CountDownLatch todasRodando = new CountDownLatch(quantidade);
+        List<Regra> regras = new ArrayList<>();
+        for (int i = 0; i < quantidade; i++) {
+            regras.add(new RegraFixa("R" + i, 10, () -> {
+                todasRodando.countDown();
+                return aguardar(todasRodando);
+            }));
+        }
+        MotorRisco motor = new MotorRisco(regras, Duration.ofSeconds(5), 40, 70,
+                Executors.newVirtualThreadPerTaskExecutor());
+
+        AvaliacaoRisco avaliacao = motor.avaliar(TRANSACAO);
+
+        assertTrue(avaliacao.completa());
+        assertEquals(30, avaliacao.score());
+    }
+
+    @Test
+    void codigosSeguemAOrdemDasRegrasEnaoADeTermino() {
+        CountDownLatch segundaTerminou = new CountDownLatch(1);
+        Regra primeira = new RegraFixa("PRIMEIRA", 10, () -> aguardar(segundaTerminou));
+        Regra segunda = new RegraFixa("SEGUNDA", 10, () -> {
+            segundaTerminou.countDown();
+            return true;
+        });
+        MotorRisco motor = new MotorRisco(List.of(primeira, segunda), Duration.ofSeconds(5), 40, 70,
+                Executors.newVirtualThreadPerTaskExecutor());
+
+        assertEquals(List.of("PRIMEIRA", "SEGUNDA"), motor.avaliar(TRANSACAO).regras());
+    }
+
+    @Test
+    void falhaDeUmaRegraNaoImpedeAsOutras() {
+        MotorRisco motor = new MotorRisco(List.of(regra("A", 30, true), regraComErro(), regra("B", 20, true)));
+
+        AvaliacaoRisco avaliacao = motor.avaliar(TRANSACAO);
+
+        assertEquals(50, avaliacao.score());
+        assertEquals(Decisao.REVISAR, avaliacao.decisao());
+        assertEquals(List.of("A", "B", MotorRisco.TEMPO_ESGOTADO), avaliacao.regras());
+        assertFalse(avaliacao.completa());
+    }
+
+    @Test
+    void tempoEsgotadoApareceUmaUnicaVez() {
+        MotorRisco motor = new MotorRisco(List.of(regraComErro(), regraComErro()));
+
+        assertEquals(List.of(MotorRisco.TEMPO_ESGOTADO), motor.avaliar(TRANSACAO).regras());
+    }
+
+    @Test
+    void regrasSaoCopiadasEImutaveis() {
+        List<Regra> regras = new ArrayList<>(List.of(regra("A", 10, true)));
+        MotorRisco motor = new MotorRisco(regras);
+
+        regras.add(regra("B", 10, true));
+
+        assertEquals(1, motor.regras().size());
+        assertThrows(UnsupportedOperationException.class, () -> motor.regras().add(regra("C", 10, true)));
+    }
+
+    @Test
+    void rejeitaArgumentosNulosEForaDaFaixa() {
+        List<Regra> regras = List.of();
+        Duration tempo = Duration.ofMillis(300);
+        assertThrows(NullPointerException.class, () -> new MotorRisco(null));
+        assertThrows(NullPointerException.class, () -> new MotorRisco(regras, null, 40, 70, Runnable::run));
+        assertThrows(NullPointerException.class, () -> new MotorRisco(regras, tempo, 40, 70, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new MotorRisco(regras, Duration.ofMillis(-1), 40, 70, Runnable::run));
+        assertThrows(IllegalArgumentException.class, () -> new MotorRisco(regras, tempo, -1, 70, Runnable::run));
+        assertThrows(IllegalArgumentException.class, () -> new MotorRisco(regras, tempo, 40, 101, Runnable::run));
+        assertThrows(NullPointerException.class, () -> new MotorRisco(regras).avaliar(null));
+    }
+
+    private static Regra regraComErro() {
+        return new RegraFixa("ERRO", 10, () -> {
+            throw new IllegalStateException("neo4j indisponível");
+        });
+    }
+
+    private static boolean aguardar(CountDownLatch latch) {
+        try {
+            return latch.await(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 }

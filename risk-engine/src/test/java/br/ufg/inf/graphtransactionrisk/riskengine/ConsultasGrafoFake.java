@@ -12,6 +12,7 @@ public class ConsultasGrafoFake implements ConsultasGrafo {
 
     public String ultimaConta;
     public String ultimaContaFinal;
+    public String ultimoDispositivo;
     public Instant ultimoDesde;
     public Instant ultimoAte;
     public int ultimoMinTransferencias;
@@ -28,12 +29,14 @@ public class ConsultasGrafoFake implements ConsultasGrafo {
     @Override
     public Optional<Instant> primeiroUsoDispositivo(String contaId, String dispositivoId) {
         ultimaConta = contaId;
+        ultimoDispositivo = dispositivoId;
         return Optional.ofNullable(primeiroUsoDispositivo);
     }
 
     @Override
     public long outrasContasNoDispositivo(String contaId, String dispositivoId) {
         ultimaConta = contaId;
+        ultimoDispositivo = dispositivoId;
         return outrasContasNoDispositivo;
     }
 
