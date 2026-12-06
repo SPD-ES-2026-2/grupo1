@@ -6,9 +6,9 @@ import java.util.Optional;
 /**
  * Consultas ao grafo de transações usadas pelas regras que dependem do histórico.
  *
- * <p>O motor não conhece o banco: a API implementa esta interface com Cypher sobre o Neo4j
- * ({@code docs/modelo-grafo.md}, seção 7.4) e os testes usam uma implementação em memória. As
- * implementações podem ser chamadas por várias threads ao mesmo tempo, uma por regra.
+ * <p>O motor não conhece o banco: a implementação com Cypher sobre o Neo4j ficará na API (issue
+ * #19, consultas em {@code docs/modelo-grafo.md}, seção 7.4) e os testes usam uma implementação em
+ * memória. As implementações podem ser chamadas por várias threads ao mesmo tempo, uma por regra.
  */
 public interface ConsultasGrafo {
 

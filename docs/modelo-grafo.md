@@ -248,10 +248,10 @@ WHERE t.timestamp >= $desde AND t.timestamp < $ate AND t.id <> $txId
 RETURN count(t) AS qtd, coalesce(sum(t.amount), 0.0) AS total;
 ```
 
-**Dispositivo compartilhado:** quantas outras contas usam o dispositivo **da transação avaliada** (`$deviceId`):
+**Dispositivo compartilhado:** quantas outras contas usam o dispositivo **da transação avaliada** (`$deviceId`). A consulta parte do dispositivo, e não da conta de origem, para contar as outras contas também quando a origem ainda não tem `USES_DEVICE` com ele (dispositivo novo):
 
 ```cypher
-MATCH (:Account {id: $contaId})-[:USES_DEVICE]->(d:Device {id: $deviceId})<-[:USES_DEVICE]-(o:Account)
+MATCH (d:Device {id: $deviceId})<-[:USES_DEVICE]-(o:Account)
 WHERE o.id <> $contaId
 RETURN count(DISTINCT o) AS outrasContas;
 ```
