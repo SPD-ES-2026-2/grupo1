@@ -11,17 +11,14 @@ import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
 import br.ufg.inf.graphtransactionrisk.integrador.massa.ConfiguracaoMassa;
 import io.lettuce.core.RedisURI;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
@@ -32,37 +29,28 @@ import org.apache.camel.impl.DefaultCamelContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
-import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Session;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Ponta a ponta com os serviços do docker compose: PublicadorRedis → Redis → EscutaRedis → Camel
- * (validação, receptor idempotente, roteamento, tradução, id_mapping) → Neo4j. Só roda com
- * {@code INTEGRADOR_E2E=true};
- * conexões como na carga de demonstração ({@code .env}) e {@code REDIS_URI} (padrão localhost).
- *
- * <p>Segurança: usa pgIds numa faixa alta (a partir de 9.000.000, sorteada por execução), confere
- * antes que a faixa está livre e, no fim, remove só os nós e as linhas de id_mapping que criou, e as
- * linhas de processed_event dos eventIds (novos, aleatórios) que publicou.
+ * Ponta a ponta com PostgreSQL, Neo4j e Redis em containers ({@link ServicosContainers}):
+ * PublicadorRedis → Redis → EscutaRedis → Camel (validação, receptor idempotente, roteamento,
+ * tradução, id_mapping) → Neo4j. O {@code PublicadorRedis} faz o papel do desktop. Cada teste parte
+ * de bancos vazios. Sem Docker, os testes são ignorados.
  */
-@EnabledIfEnvironmentVariable(named = "INTEGRADOR_E2E", matches = "true")
+@Testcontainers(disabledWithoutDocker = true)
 class IntegradorPontaAPontaTest {
 
     private static final long ESPERA_MS = 10_000;
 
-    private final long base = 9_000_000L + ThreadLocalRandom.current().nextLong(0, 90_000) * 10;
+    private final long base = 1_000L;
     private final long cliente = base + 1;
     private final long contaA = base + 2;
     private final long contaB = base + 3;
     private final long dispositivo = base + 4;
     private final long transacao = base + 5;
-    private final List<Object[]> criados = List.of(
-            new Object[] {"Customer", cliente}, new Object[] {"Account", contaA}, new Object[] {"Account", contaB},
-            new Object[] {"Device", dispositivo}, new Object[] {"Transaction", transacao});
 
     private ConfiguracaoMassa config;
     private IntegradorMain.Componentes componentes;
@@ -70,8 +58,6 @@ class IntegradorPontaAPontaTest {
     private EscutaRedis escuta;
     private PublicadorRedis desktop;
     private Driver neo4j;
-    private boolean faixaLivre;
-    private final List<UUID> publicados = new CopyOnWriteArrayList<>();
     private final List<String> logReceptor = new CopyOnWriteArrayList<>();
     private final Logger julReceptor = Logger.getLogger(VERIFICADOR);
     private final Handler capturaReceptor = new Handler() {
@@ -96,13 +82,12 @@ class IntegradorPontaAPontaTest {
 
     @BeforeEach
     void subir() throws Exception {
-        config = ConfiguracaoMassa.carregar();
-        String redis = IntegradorMain.uriRedis(System.getenv("REDIS_URI"));
-        neo4j = GraphDatabase.driver(config.neo4jUri(), AuthTokens.basic(config.neo4jUsuario(), config.neo4jSenha()));
+        ServicosContainers.limpar();
+        config = ServicosContainers.config();
+        String redis = ServicosContainers.redisUri();
+        neo4j = ServicosContainers.driverNeo4j();
 
         componentes = IntegradorMain.montar(config); // aplica schema-integracao.sql e as restrições
-        assertEquals(0, linhasNaFaixa(), "faixa de pgIds do teste já está em uso: abortando sem tocar em nada");
-        faixaLivre = true;
         julReceptor.addHandler(capturaReceptor);
 
         camel = new DefaultCamelContext();
@@ -121,46 +106,7 @@ class IntegradorPontaAPontaTest {
             IntegradorMain.encerrar(escuta, camel == null ? new DefaultCamelContext() : camel, componentes.escritor(),
                     componentes.mapeador(), componentes.processados());
         }
-        if (!faixaLivre) {
-            if (neo4j != null) {
-                neo4j.close();
-            }
-            return; // nada foi criado por este teste (ou a faixa já tinha dados): não apaga nada
-        }
-        // remove exatamente o que o teste criou: nós pelos UUIDs do mapeamento e as linhas do mapeamento
-        List<String> ids = new ArrayList<>();
-        try (Connection pg = conectar()) {
-            for (Object[] par : criados) {
-                try (PreparedStatement ps = pg.prepareStatement(
-                        "SELECT canonical_id FROM integracao.id_mapping WHERE entity_type = ? AND pg_id = ?")) {
-                    ps.setString(1, (String) par[0]);
-                    ps.setLong(2, (Long) par[1]);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            ids.add(rs.getString(1));
-                        }
-                    }
-                }
-            }
-            try (Session s = neo4j.session()) {
-                s.executeWrite(tx -> tx.run("MATCH (n) WHERE n.id IN $ids DETACH DELETE n", Map.of("ids", ids)).consume());
-            }
-            for (Object[] par : criados) {
-                try (PreparedStatement ps = pg.prepareStatement(
-                        "DELETE FROM integracao.id_mapping WHERE entity_type = ? AND pg_id = ?")) {
-                    ps.setString(1, (String) par[0]);
-                    ps.setLong(2, (Long) par[1]);
-                    ps.executeUpdate();
-                }
-            }
-            for (UUID eventId : publicados) {
-                try (PreparedStatement ps = pg.prepareStatement(
-                        "DELETE FROM integracao.processed_event WHERE event_id = ?")) {
-                    ps.setObject(1, eventId);
-                    ps.executeUpdate();
-                }
-            }
-        } finally {
+        if (neo4j != null) {
             neo4j.close();
         }
     }
@@ -223,7 +169,6 @@ class IntegradorPontaAPontaTest {
 
     /** Publica o evento tal como está (mesmo eventId), como um reenvio do desktop. */
     private void republicar(CrudOperation evento) throws Exception {
-        publicados.add(evento.eventId()); // antes de publicar: a limpeza apaga mesmo se a espera falhar
         assertTrue(desktop.publicar(evento).get(5, TimeUnit.SECONDS) >= 1, "ninguém assinou " + Canais.PG_EVENTS);
     }
 
@@ -324,20 +269,7 @@ class IntegradorPontaAPontaTest {
     }
 
     private Connection conectar() throws Exception {
-        return DriverManager.getConnection(config.pgUrl(), config.pgUsuario(), config.pgSenha());
-    }
-
-    private long linhasNaFaixa() throws Exception {
-        try (Connection pg = conectar();
-             PreparedStatement ps = pg.prepareStatement(
-                     "SELECT count(*) FROM integracao.id_mapping WHERE pg_id BETWEEN ? AND ?")) {
-            ps.setLong(1, base);
-            ps.setLong(2, base + 9);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getLong(1);
-            }
-        }
+        return ServicosContainers.conectarPostgres();
     }
 
     private String uuidMapeado(String entidade, long pgId) {

@@ -11,7 +11,7 @@ O módulo `common` é usado por todos os outros: o desktop e a API publicam even
 |---|---|---|---|
 | Unitário (serialização) | JUnit 5, testes parametrizados (`junit-jupiter-params`) | Não | Sempre (`mvn verify` e CI) |
 | Unitário (publicador) | JUnit 5 e Mockito 5.25.0, com o cliente Lettuce mockado | Não | Sempre (`mvn verify` e CI) |
-| Integração | JUnit 5 e Redis real | Sim (Redis do `docker compose`) | Só com a variável `REDIS_URI` definida |
+| Integração | JUnit 5, Testcontainers e Redis real (`redis:7-alpine`) | Sim (Docker) | Sempre que houver Docker, inclusive no CI; sem Docker, aparece como pulado |
 
 O `PublicadorRedis` tem um construtor package-private, `PublicadorRedis(RedisClient, RedisURI, String)`, que recebe o cliente Lettuce já criado. O construtor público continua criando e configurando o cliente como antes e delega a esse construtor. Nos testes, o cliente injetado é um mock do Mockito. O `connectAsync` devolve um `ConnectionFuture` montado com `ConnectionFuture.from(...)` sobre um `CompletableFuture` que o teste controla: o teste decide se a conexão completa, falha ou fica pendente, e em que momento. Assim os cenários de falha e de concorrência rodam sem rede e com resultado sempre igual.
 
@@ -29,22 +29,16 @@ Os exemplos de contrato ficam em `common/src/test/resources/eventos/`:
 | `evento.CrudOperationTest` | 24 | Envelope gerado pelas fábricas `doDesktop` e `daApi`; `pgId` `Integer` guardado como `Long`; `data` nulo vira mapa vazio; dois eventos seguidos têm `eventId` e `correlationId` diferentes; `schemaVersion` é 1; teste parametrizado (12 casos) com cada campo obrigatório nulo ou em branco, que deve lançar `IllegalArgumentException` com o nome do campo. |
 | `evento.JsonEventosTest` | 23 | `Instant` em ISO-8601 UTC com `Z`, também quando criado em outro fuso; `source` como `"desktop"`/`"api"`; inteiros voltam como `Long` (inclusive acima de 2⁵³) e decimais como `Double`; `amount` em texto mantém `"5200.00"`; acentos e `<`, `>`, `&`, `'`, `=` sem escape; leitura dos dois exemplos de contrato campo a campo, e reescrita que produz o mesmo JSON; comportamento com JSON inválido (seção 6.4). |
 | `publicador.PublicadorRedisMockTest` | 15 | `publish(canal, json)` com o canal e o JSON exatos (comparados com `JsonEventos.paraJson`) e o futuro com o número de assinantes; uma única conexão para publicações seguidas, para publicações durante a conexão e para 20 publicações em paralelo; falha na conexão (tardia ou imediata, regressão do PR #61) falha o futuro sem lançar exceção e a próxima publicação reconecta; falha no `publish` mantém a conexão; `publicar(null)` falha com `NullPointerException` sem conectar; `close()` fecha a conexão (também a que ainda estava sendo aberta) e desliga o cliente; depois do `close()`, publicar falha com `IllegalStateException` sem conectar; `close()` duas vezes não quebra. |
-| `publicador.PublicadorRedisTest` | 4 | Construtor público rejeita URI ou canal nulos; `deAmbiente` e o construtor público criam o publicador sem conectar; publicador fechado não publica; **integração** (só com `REDIS_URI`): um assinante real recebe o evento publicado e o JSON volta igual ao enviado. |
+| `publicador.PublicadorRedisTest` | 3 | Construtor público rejeita URI ou canal nulos; `deAmbiente` e o construtor público criam o publicador sem conectar; publicador fechado não publica. |
+| `publicador.PublicadorRedisIntegracaoTest` | 1 | **Integração** com Redis em container (Testcontainers): um assinante real recebe o evento publicado e o JSON volta igual ao enviado. |
 
 ## 6.3 Como rodar
-
-Só os testes do `common` (sem Redis; o teste de integração aparece como pulado):
 
 ```powershell
 mvn -pl common test
 ```
 
-Com o teste de integração, usando o Redis do `docker compose`:
-
-```powershell
-docker compose up -d redis
-$env:REDIS_URI="redis://localhost:6379"; mvn -pl common test
-```
+O teste de integração sobe o próprio Redis em container com o Testcontainers, então basta o Docker estar rodando; não é preciso `docker compose` nem variáveis de ambiente. Sem Docker, ele aparece como pulado e os demais rodam normalmente.
 
 Para gerar também o relatório de cobertura, use `verify` no lugar de `test` (é o que o CI roda). O relatório fica em `common/target/site/jacoco/index.html`.
 
@@ -72,10 +66,10 @@ Medidos em 01/12/2026, com JDK 25 (Temurin 25.0.5.1), Maven 3.9.16 e `mvn -pl co
 
 | Execução | Testes | Falhas | Pulados |
 |---|---|---|---|
-| Sem Redis (como no CI) | 66 | 0 | 1 (integração) |
-| Com `REDIS_URI=redis://localhost:6379` | 66 | 0 | 0 |
+| Sem Docker | 66 | 0 | 1 (integração) |
+| Com Docker (como no CI, depois da issue #45) | 66 | 0 | 0 |
 
-Cobertura do JaCoCo na execução sem Redis:
+Cobertura do JaCoCo na execução sem Docker:
 
 | Pacote | Linhas | Ramos |
 |---|---|---|
