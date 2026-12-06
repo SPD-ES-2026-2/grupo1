@@ -12,7 +12,7 @@ O `risk-engine` decide se uma transação é aprovada, revisada ou bloqueada. Um
 |---|---|---|---|
 | Unitário (regras, decisão, motor) | JUnit 5 e testes parametrizados (`junit-jupiter-params`) | Não | Sempre (`mvn verify` e CI) |
 
-O motor não acessa o Neo4j: as regras consultam o grafo pela interface `ConsultasGrafo`. Nos testes, ela é substituída pelo `ConsultasGrafoFake`, que devolve respostas fixas configuradas pelo teste e registra os argumentos recebidos (conta, dispositivo, início e fim da janela, faixa de transferências). Assim cada teste controla o que o "grafo" responde e confere o que a regra perguntou. As consultas Cypher reais, que implementam `ConsultasGrafo`, são testadas na `risk-api` contra um Neo4j real (Testcontainers).
+O motor não acessa o Neo4j: as regras consultam o grafo pela interface `ConsultasGrafo`. Nos testes, ela é substituída pelo `ConsultasGrafoFake`, que devolve respostas fixas configuradas pelo teste e registra os argumentos recebidos (conta, dispositivo, início e fim da janela, faixa de transferências). Assim cada teste controla o que o "grafo" responde e confere o que a regra perguntou. A implementação real de `ConsultasGrafo`, com Cypher sobre o Neo4j, ainda não existe: ela ficará na `risk-api` (issue #19), e os testes dela contra um Neo4j real serão escritos junto.
 
 Todas as transações de teste usam o mesmo momento fixo (`2026-11-27T14:00:00Z`, em `Transacoes.MOMENTO`), então as janelas de tempo são comparadas com valores exatos, sem depender do relógio.
 
@@ -86,7 +86,7 @@ Cobertura do JaCoCo:
 
 ## 6.6 Limitações
 
-- **O grafo é simulado.** O `ConsultasGrafoFake` devolve o que o teste manda. Os testes garantem que cada regra pergunta a coisa certa e decide bem a partir da resposta, mas não que as consultas Cypher respondam certo; isso é coberto pelos testes da `risk-api` contra um Neo4j real.
+- **O grafo é simulado.** O `ConsultasGrafoFake` devolve o que o teste manda. Os testes garantem que cada regra pergunta a coisa certa e decide bem a partir da resposta, mas não que as consultas Cypher respondam certo. Essa parte ainda não tem cobertura: a implementação sobre o Neo4j e os testes dela contra um Neo4j real ficarão na `risk-api` (issue #19).
 - **O tempo limite de 300 ms não é medido com o Neo4j real.** Os testes usam 100 ms e regras presas em latch. A latência real das consultas é medida pelo simulador de transações (issue #43).
 - **A regra atrasada não é interrompida.** Depois do tempo limite o motor ignora o resultado, mas a tarefa continua no executor até terminar. Os testes liberam o latch ao final para não deixar threads presas; em produção, uma consulta lenta continua ocupando uma thread virtual e uma conexão com o Neo4j.
 - **Testes com concorrência dependem do agendador.** Os testes de paralelismo usam esperas máximas de alguns segundos. Em uma máquina muito sobrecarregada uma regra pode não começar a tempo e o teste falhar; não aconteceu nas execuções repetidas.
