@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.integrador.roteamento;
 
 import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessados;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
 import br.ufg.inf.graphtransactionrisk.integrador.traducao.Tradutor;
@@ -21,13 +22,21 @@ import org.apache.camel.model.ChoiceDefinition;
  *       {@value EscutaRedis#HEADER_CANAL}), valida o envelope ({@link ValidadorEnvelope}) e faz o
  *       Content-Based Router pelo canal: {@code spd.pg.events} segue para {@value #DESTINO_PG}; os
  *       demais canais são só registrados.</li>
- *   <li>{@value #ID_PG_PARA_NEO}: Message Router por {@code entityType} → tradutor da entidade →
- *       {@link AplicadorEscrita} (Neo4j).</li>
+ *   <li>{@value #ID_PG_PARA_NEO}: receptor idempotente ({@link VerificadorDuplicata}) → Message
+ *       Router por {@code entityType} → tradutor da entidade → {@link AplicadorEscrita} (Neo4j) →
+ *       {@link RegistradorProcessado}.</li>
  * </ul>
  *
+ * <p>Idempotência (issue #39): o {@code eventId} é consultado em {@code processed_event} logo no
+ * início de {@value #ID_PG_PARA_NEO}; se já estiver lá, a troca termina com {@code resultado} =
+ * {@code DUPLICADO}, sem tradução nem escrita. O registro só acontece como último passo, depois de a
+ * escrita terminar sem erro ({@code APLICADO} ou {@code OBSOLETO}). Vale só para
+ * {@code spd.pg.events}: os demais canais ainda não têm tratamento e não são registrados.
+ *
  * <p>Erros: evento inválido ou falha de escrita são registrados (WARNING, com o eventId quando há)
- * e descartados, sem derrubar a rota. Retry e dead-letter ({@code spd.dlq}) ficam para a issue #42;
- * o receptor idempotente com {@code processed_event}, para a #39.
+ * e descartados, sem derrubar a rota. Como a {@code onException} usa {@code handled(true)}, a
+ * exceção interrompe a rota antes do {@link RegistradorProcessado}: o evento com falha não é
+ * registrado e pode ser reprocessado. Retry e dead-letter ({@code spd.dlq}) ficam para a issue #42.
  */
 public class RotaRoteamento extends RouteBuilder {
 
@@ -40,11 +49,14 @@ public class RotaRoteamento extends RouteBuilder {
     private final List<Tradutor<?>> tradutores;
     private final MapeadorIds ids;
     private final EscritorNeo4j escritor;
+    private final RepositorioEventosProcessados processados;
 
-    public RotaRoteamento(List<Tradutor<?>> tradutores, MapeadorIds ids, EscritorNeo4j escritor) {
+    public RotaRoteamento(List<Tradutor<?>> tradutores, MapeadorIds ids, EscritorNeo4j escritor,
+                          RepositorioEventosProcessados processados) {
         this.tradutores = List.copyOf(tradutores);
         this.ids = Objects.requireNonNull(ids, "ids");
         this.escritor = Objects.requireNonNull(escritor, "escritor");
+        this.processados = Objects.requireNonNull(processados, "processados");
         Set<String> entidades = new HashSet<>();
         for (Tradutor<?> t : this.tradutores) {
             if (!entidades.add(t.entityType())) {
@@ -63,7 +75,8 @@ public class RotaRoteamento extends RouteBuilder {
                 .handled(true)
                 .process(troca -> registrarFalha(troca, "Falha ao processar evento; descartado"));
 
-        // #39: o receptor idempotente (processed_event) entra aqui, logo após a validação
+        // o receptor idempotente (#39) fica no início de pg-para-neo: depois da validação e só
+        // para spd.pg.events, que é o único canal tratado por enquanto
         from(EscutaRedis.DESTINO)
                 .routeId(ID_ENTRADA)
                 .process(new ValidadorEnvelope())
@@ -76,6 +89,7 @@ public class RotaRoteamento extends RouteBuilder {
 
         ChoiceDefinition porEntidade = from(DESTINO_PG)
                 .routeId(ID_PG_PARA_NEO)
+                .process(new VerificadorDuplicata(processados)) // duplicata: encerra aqui (DUPLICADO)
                 .choice();
         for (Tradutor<?> tradutor : tradutores) {
             porEntidade.when(header(ValidadorEnvelope.HEADER_ENTITY_TYPE).isEqualTo(tradutor.entityType()))
@@ -84,7 +98,9 @@ public class RotaRoteamento extends RouteBuilder {
         porEntidade.otherwise()
                 .process(RotaRoteamento::entidadeDesconhecida)
                 .end()
-                .process(new AplicadorEscrita(ids, escritor));
+                .process(new AplicadorEscrita(ids, escritor))
+                // último passo: uma exceção antes dele cai na onException e o evento não é registrado
+                .process(new RegistradorProcessado(processados));
     }
 
     static void semTratamento(Exchange troca) {

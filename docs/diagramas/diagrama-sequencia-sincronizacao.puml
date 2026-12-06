@@ -24,25 +24,28 @@ Desk -> Pub : publica evento (assíncrono)
 note right of Pub : não bloqueia a tela
 Pub -> Redis : PUBLISH spd.pg.events
 Redis -> Lis : entrega o evento
-Lis -> Idem : evento
+Lis -> Camel : evento
+Camel -> Camel : valida envelope e schemaVersion
+note right of Camel : evento inválido é descartado\ne não é registrado
+Camel -> Idem : evento válido
 Idem -> PG : eventId já está em processed_event?
 
 alt evento já processado
-  Idem --> Lis : descarta (idempotência)
+  Idem --> Camel : descarta como DUPLICADO (idempotência)
 else evento novo
   Idem -> Camel : encaminha
-  Camel -> Camel : valida envelope e schemaVersion
   Camel -> Map : resolve pgId → UUID canônico
   Map -> PG : consulta/insere em id_mapping
   Map --> Camel : UUID canônico
   Camel -> Tr : monta entidade canônica
-  Tr -> Neo : MERGE idempotente
+  Tr -> Neo : MERGE idempotente (ou descarta se mais antigo que o último aplicado)
 
-  alt gravação com sucesso
+  alt gravação com sucesso (aplicado ou obsoleto)
     Neo --> Tr : ok
-    Camel -> PG : registra eventId em processed_event
-  else falha
-    loop até N tentativas
+    Camel -> Idem : escrita concluída
+    Idem -> PG : registra eventId em processed_event
+  else falha (não registra o eventId)
+    loop até N tentativas (issue #42)
       Camel -> Tr : tenta novamente
     end
     Camel -> Redis : PUBLISH spd.dlq (evento + erro)
@@ -50,15 +53,18 @@ else evento novo
 end
 
 == Neo4j → PostgreSQL (decisão de risco) ==
+note over Idem : ainda sem tratamento nesta versão:\neventos de spd.neo.events não passam pelo receptor\nnem são registrados
 API -> Neo : grava score e decisão
 API -> Redis : PUBLISH spd.neo.events (transaction.decided)
 Redis -> Lis : entrega o evento
-Lis -> Idem : evento
+Lis -> Camel : evento
+Camel -> Idem : evento válido
 Idem -> PG : eventId já processado?
 Idem -> Camel : evento novo
 Camel -> Map : resolve UUID da transação → pgId
 Map --> Camel : pgId
 Camel -> Tr : traduz decisão para o modelo relacional
 Tr -> PG : UPSERT da decisão
-Camel -> PG : registra eventId em processed_event
+Camel -> Idem : escrita concluída
+Idem -> PG : registra eventId em processed_event
 @enduml
