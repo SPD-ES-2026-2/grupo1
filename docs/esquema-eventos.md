@@ -7,7 +7,7 @@ Eventos em JSON, publicados em Redis Pub/Sub e consumidos pelo integrador (Lettu
 | Canal | Quem publica | Quem consome |
 |---|---|---|
 | `spd.pg.events` | Desktop (repositório JPA) | Integrador |
-| `spd.neo.events` | API (decisões de risco) | Integrador |
+| `spd.neo.events` | API (cadastros e decisões de risco) | Integrador |
 | `spd.dlq` | Integrador (falhas) | Operação/análise manual |
 
 ## Envelope
@@ -28,20 +28,52 @@ Todo evento tem os campos abaixo.
 ### Payload
 
 - **Desktop** (`source = desktop`): `payload.pgId` com o ID do PostgreSQL e `payload.data` com os campos da entidade, em que as chaves estrangeiras vêm como `…PgId`.
-- **API** (`source = api`): `payload.canonicalId` com o UUID e `payload.data` com os campos.
+- **API** (`source = api`): `payload.canonicalId` com o UUID e `payload.data` com os campos, em que as chaves estrangeiras vêm como UUID, com os nomes do [modelo canônico](modelo-canonico.md) (`customerId`, `accountId`, `deviceId`, `originAccountId`, `destinationAccountId`). O UUID é gerado pela própria API ao criar a entidade ([mapeamento-ids.md](mapeamento-ids.md)).
+- Os campos de `payload.data` têm os mesmos nomes e formatos nos dois sentidos; só as chaves estrangeiras mudam (`…PgId` no desktop, `…Id` na API). Datas em ISO-8601 UTC e `amount` como decimal em texto (ex.: `"5200.00"`).
+- `AccountDevice` não tem ID próprio: em `account_device.*` não há `pgId` nem `canonicalId`, e a chave vai em `data` (`accountPgId` + `devicePgId` no desktop, `accountId` + `deviceId` na API).
 - Eventos de exclusão (`*.deleted`, `account_device.unlinked`) não precisam de `data` completo, só do identificador.
-- Em `transaction.created`, `payload.data` traz `originAccountPgId`, `destinationAccountPgId` e, opcionalmente, `devicePgId` (ID do PostgreSQL do dispositivo usado; omitido quando a transação não tem dispositivo). O integrador converte `devicePgId` em `deviceId` ([mapeamento-ids.md](mapeamento-ids.md)).
+- Em `transaction.created`, `payload.data` traz a conta de origem, a de destino e, opcionalmente, o dispositivo usado (omitido quando a transação não tem dispositivo): `originAccountPgId`, `destinationAccountPgId` e `devicePgId` no desktop, que o integrador converte em UUID ([mapeamento-ids.md](mapeamento-ids.md)); `originAccountId`, `destinationAccountId` e `deviceId` na API.
+
+### Endereço do cliente
+
+Em `customer.created` e `customer.updated`, dos dois lados, `payload.data.address` traz o endereço como objeto, com todos os campos obrigatórios:
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `street` | texto | Logradouro |
+| `number` | texto | Número (até 20 caracteres) |
+| `city` | texto | Cidade |
+| `state` | texto (2 letras) | UF |
+| `zipCode` | texto | CEP (até 9 caracteres) |
+
+O endereço é um objeto de valor do cliente ([modelo-canonico.md](modelo-canonico.md)): não tem identificador próprio no evento. O ID da linha de `address` no PostgreSQL não é publicado.
 
 ## Tipos de evento
 
-| `eventType` | `source` | Efeito no destino |
-|---|---|---|
-| `customer.created` / `updated` / `deleted` | desktop | `MERGE` ou `DETACH DELETE` em `Customer` |
-| `account.created` / `updated` / `deleted` | desktop | `Account` + `OWNS` |
-| `device.created` / `updated` | desktop | `Device` |
-| `account_device.linked` / `unlinked` | desktop | cria ou remove `USES_DEVICE` |
-| `transaction.created` | desktop | `Transaction` + `SENT` + `RECEIVED_BY` |
-| `transaction.decided` | api | grava a decisão de risco no PostgreSQL |
+### Desktop → Neo4j (`spd.pg.events`)
+
+| `eventType` | Efeito no Neo4j |
+|---|---|
+| `customer.created` / `updated` / `deleted` | `MERGE` (com as propriedades de endereço) ou `DETACH DELETE` em `Customer` |
+| `account.created` / `updated` / `deleted` | `Account` + `OWNS` |
+| `device.created` / `updated` | `Device` |
+| `account_device.linked` / `unlinked` | cria ou remove `USES_DEVICE` |
+| `transaction.created` | `Transaction` + `SENT` + `RECEIVED_BY` |
+
+### API → PostgreSQL (`spd.neo.events`)
+
+A API grava primeiro no Neo4j e depois publica o evento; o integrador leva a mudança ao PostgreSQL por JDBC ([mapeamento-ids.md](mapeamento-ids.md), regra 4).
+
+| `eventType` | Efeito no PostgreSQL |
+|---|---|
+| `customer.created` / `updated` / `deleted` | `INSERT`/`UPDATE`/`DELETE` em `address` e `customer` |
+| `account.created` / `updated` / `deleted` | `INSERT`/`UPDATE`/`DELETE` em `account` |
+| `device.created` / `updated` / `deleted` | `INSERT`/`UPDATE`/`DELETE` em `device` |
+| `account_device.linked` / `unlinked` | insere/atualiza ou remove a linha da tabela associativa |
+| `transaction.created` | `INSERT` em `transaction` (transações não são alteradas nem removidas) |
+| `transaction.decided` | grava a decisão de risco da transação |
+
+`device.deleted` só existe do lado da API: o desktop não exclui dispositivos.
 
 ## Exemplos
 
@@ -94,7 +126,62 @@ Evento do desktop para uma transação:
 }
 ```
 
-Evento da API:
+Evento da API para um cliente novo (o mesmo `address` vai em `customer.*` do desktop):
+
+```json
+{
+  "eventId": "2c4e6a8b-1d3f-4a5c-8e7b-9f0a1b2c3d4e",
+  "eventType": "customer.created",
+  "entityType": "Customer",
+  "schemaVersion": 1,
+  "occurredAt": "2026-11-27T15:10:00Z",
+  "source": "api",
+  "correlationId": "b1a2c3d4-0000-4000-8000-000000000003",
+  "payload": {
+    "canonicalId": "6f1d2e3c-4b5a-4968-8776-a5b4c3d2e1f0",
+    "data": {
+      "name": "Maria Souza",
+      "document": "12345678901",
+      "createdAt": "2026-11-27T15:10:00Z",
+      "address": {
+        "street": "Rua 10",
+        "number": "250",
+        "city": "Goiânia",
+        "state": "GO",
+        "zipCode": "74000-000"
+      }
+    }
+  }
+}
+```
+
+Evento da API para uma transação nova, com as chaves estrangeiras em UUID:
+
+```json
+{
+  "eventId": "8a7b6c5d-4e3f-4a1b-9c0d-e1f2a3b4c5d6",
+  "eventType": "transaction.created",
+  "entityType": "Transaction",
+  "schemaVersion": 1,
+  "occurredAt": "2026-11-27T15:12:00Z",
+  "source": "api",
+  "correlationId": "b1a2c3d4-0000-4000-8000-000000000004",
+  "payload": {
+    "canonicalId": "1e2d3c4b-5a69-4788-9a0b-c1d2e3f4a5b6",
+    "data": {
+      "originAccountId": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+      "destinationAccountId": "a8098c1a-f86e-41d0-8c40-d3f1e2b4c5a6",
+      "deviceId": "c9bf9e57-1685-4c89-bafb-ff5af830be8a",
+      "amount": "5200.00",
+      "currency": "BRL",
+      "timestamp": "2026-11-27T15:11:58Z",
+      "channel": "app"
+    }
+  }
+}
+```
+
+Evento da API com a decisão de risco:
 
 ```json
 {
@@ -121,8 +208,9 @@ Aqui `canonicalId` é o UUID da transação avaliada.
 
 ## Garantias e limitações
 
-- **Idempotência.** O integrador grava o `eventId` em `processed_event`; evento repetido é descartado sem alterar o resultado. A consulta é feita logo após a validação do envelope e o registro só depois da escrita com sucesso (inclusive de evento descartado por ser antigo); evento com falha não é registrado. Por enquanto vale só para `spd.pg.events`. A ordem completa está em [mapeamento-ids.md](mapeamento-ids.md).
-- **Ordem.** O Redis Pub/Sub não garante ordem entre publicadores. Para `created` e `updated`, o integrador ignora eventos com `occurredAt` anterior ao último aplicado, guardado em `integracao.id_mapping.last_occurred_at` (regra 7 de [mapeamento-ids.md](mapeamento-ids.md)). A ordem de `account_device.linked`/`unlinked` não é controlada (limitação descrita na mesma regra).
+- **Idempotência.** O integrador grava o `eventId` em `processed_event`; evento repetido é descartado sem alterar o resultado. A consulta é feita logo após a validação do envelope e o registro só depois da escrita com sucesso (inclusive de evento descartado por ser antigo); evento com falha não é registrado. Vale para os dois canais de entrada (`spd.pg.events` e `spd.neo.events`). A ordem completa está em [mapeamento-ids.md](mapeamento-ids.md).
+- **Ordem.** O Redis Pub/Sub não garante ordem entre publicadores. Para `created` e `updated`, nos dois sentidos, o integrador ignora eventos com `occurredAt` anterior ao último aplicado, guardado em `integracao.id_mapping.last_occurred_at` (regra 7 de [mapeamento-ids.md](mapeamento-ids.md)). A ordem de `account_device.linked`/`unlinked` não é controlada (limitação descrita na mesma regra). O `occurredAt` do desktop e o da API vêm de relógios diferentes; edições quase simultâneas da mesma entidade nos dois lados podem ser ordenadas errado.
+- **Sem eco.** O integrador grava no PostgreSQL por JDBC, sem passar pelo desktop, e grava o `pgId` no Neo4j sem passar pela API. Por isso uma escrita do integrador nunca gera evento de volta em `spd.pg.events` ou `spd.neo.events` (regra 8 de [mapeamento-ids.md](mapeamento-ids.md)).
 - **Perda de mensagens.** Redis Pub/Sub não armazena mensagens: se o integrador estiver fora do ar, os eventos publicados nesse período se perdem. É uma limitação conhecida da abordagem pedida no tutorial. Uma mitigação possível é uma tabela *outbox* no PostgreSQL, com reenvio dos eventos pendentes.
 - **Falhas.** Evento inválido ou que esgota as tentativas de *retry* vai para `spd.dlq`, com o erro e o evento original.
 - **Evolução.** Mudanças incompatíveis incrementam `schemaVersion`; o integrador rejeita versões que não conhece.

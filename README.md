@@ -35,13 +35,13 @@ flowchart LR
     telas --> repoJpa --> pg
     repoJpa --> pubDesk -- "spd.pg.events" --> redis
 
-    clienteApi -- "POST /transactions/evaluate" --> rest
+    clienteApi -- "cadastros e<br/>POST /transactions/evaluate" --> rest
     rest --> motor --> repoNeo --> neo
-    rest -- "spd.neo.events<br/>(transaction.decided)" --> redis
+    rest -- "spd.neo.events<br/>(cadastros e transaction.decided)" --> redis
 
     redis --> listener --> rotas
     rotas -- "MERGE idempotente" --> neo
-    rotas -- "UPSERT da decisão,<br/>id_mapping, processed_event" --> pg
+    rotas -- "cadastros da API e decisões (JDBC),<br/>id_mapping, processed_event" --> pg
     rotas -. "falha após N tentativas" .-> redis
 
     common -.-> pubDesk
@@ -50,8 +50,8 @@ flowchart LR
 ```
 
 - **backoffice-desktop**: CRUD de clientes, contas, dispositivos e transações no PostgreSQL. Após cada gravação, publica um evento no Redis sem bloquear a tela.
-- **risk-api** e **risk-engine**: avaliam transações aplicando as regras de risco (valor alto, velocidade, dispositivo novo, dispositivo compartilhado e ciclo) sobre o grafo no Neo4j. A decisão é publicada no Redis.
-- **integrador**: escuta os canais do Redis e sincroniza os dois bancos nos dois sentidos, descartando eventos já processados. Eventos que falham após as tentativas vão para `spd.dlq`.
+- **risk-api** e **risk-engine**: cadastram clientes, contas, dispositivos e transações direto no Neo4j e avaliam transações aplicando as regras de risco (valor alto, velocidade, dispositivo novo, dispositivo compartilhado e ciclo) sobre o grafo. Cadastros e decisões são publicados no Redis.
+- **integrador**: escuta os canais do Redis e sincroniza os dois bancos nos dois sentidos: cadastros do desktop vão para o Neo4j e cadastros e decisões da API vão para o PostgreSQL, sem eco entre os lados. Descarta eventos já processados ou mais antigos que o último aplicado. Eventos que falham após as tentativas vão para `spd.dlq`. Detalhes em [`docs/esquema-eventos.md`](docs/esquema-eventos.md) e [`docs/mapeamento-ids.md`](docs/mapeamento-ids.md).
 - **common**: contratos de evento (`CrudOperation`, canais) e o publicador Redis usados pelos demais módulos.
 
 Os diagramas de sequência detalhados estão em [`docs/diagramas`](docs/diagramas).

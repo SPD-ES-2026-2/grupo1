@@ -14,6 +14,7 @@ participant "Mapeador\nde IDs" as Map
 participant "Tradutores" as Tr
 database "Neo4j" as Neo
 participant "API REST" as API
+actor "Cliente\nda API" as ClienteApi
 
 == PostgreSQL → Neo4j ==
 Analista -> Desk : salva entidade (CRUD)
@@ -52,19 +53,51 @@ else evento novo
   end
 end
 
-== Neo4j → PostgreSQL (decisão de risco) ==
-note over Idem : ainda sem tratamento nesta versão:\neventos de spd.neo.events não passam pelo receptor\nnem são registrados
-API -> Neo : grava score e decisão
-API -> Redis : PUBLISH spd.neo.events (transaction.decided)
+== API → PostgreSQL (cadastros) ==
+ClienteApi -> API : POST/PUT/DELETE de cliente, conta,\ndispositivo, uso ou transação
+API -> API : gera o UUID (entidade nova)
+API -> Neo : grava o nó (sem pgId)
+Neo --> API : ok
+API --> ClienteApi : resposta (UUID)
+API -> Redis : PUBLISH spd.neo.events\n(source = api, chaves estrangeiras em UUID)
 Redis -> Lis : entrega o evento
 Lis -> Camel : evento
+Camel -> Camel : valida envelope e schemaVersion
 Camel -> Idem : evento válido
-Idem -> PG : eventId já processado?
-Idem -> Camel : evento novo
-Camel -> Map : resolve UUID da transação → pgId
-Map --> Camel : pgId
-Camel -> Tr : traduz decisão para o modelo relacional
-Tr -> PG : UPSERT da decisão
-Camel -> Idem : escrita concluída
-Idem -> PG : registra eventId em processed_event
+Idem -> PG : eventId já está em processed_event?
+
+alt evento já processado
+  Idem --> Camel : descarta como DUPLICADO (idempotência)
+else evento novo
+  Idem -> Camel : encaminha
+  Camel -> Map : resolve UUIDs das chaves estrangeiras → pgId
+  Map -> PG : consulta id_mapping
+
+  alt pai ainda não sincronizado
+    Map --> Camel : exceção (sem linha "esboço" no PostgreSQL)
+    loop até N tentativas (issue #42)
+      Camel -> Map : tenta novamente
+    end
+    Camel -> Redis : PUBLISH spd.dlq (evento + erro)
+  else chaves resolvidas
+    Map --> Camel : pgIds
+    Camel -> Tr : traduz para o modelo relacional
+    alt UUID da entidade não mapeado (criação)
+      Tr -> PG : INSERT ... RETURNING id + id_mapping\n(mesma transação; cliente: address e customer)
+    else UUID já mapeado
+      Tr -> PG : UPDATE / DELETE pelo pg_id\n(ou descarta se mais antigo que o último aplicado)
+    end
+    PG --> Tr : commit (pgId)
+    Tr -> Neo : SET n.pgId (idempotente)
+    note right of Tr : sem eco: escrita por JDBC,\nfora do desktop, não publica\nem spd.pg.events
+    Camel -> Idem : escrita concluída
+    Idem -> PG : registra eventId em processed_event
+  end
+end
+
+== API → PostgreSQL (decisão de risco) ==
+ClienteApi -> API : POST /transactions/evaluate
+API -> Neo : grava score e decisão
+API -> Redis : PUBLISH spd.neo.events (transaction.decided)
+note over Lis, Tr : mesmo caminho dos cadastros: receptor idempotente,\nUUID da transação → pgId e gravação da decisão\nna transação no PostgreSQL
 @enduml
