@@ -153,4 +153,22 @@ class ApiIntegracaoTest {
         long transacoes = neo4j.query("MATCH (t:Transaction) RETURN count(t)").fetchAs(Long.class).one().orElse(-1L);
         assertEquals(1, transacoes, "só a t1 do cenário; a avaliação não cria nós");
     }
+
+    @Test
+    void investigaDispositivoCompartilhadoPeloEndpoint() throws Exception {
+        popularGrafo();
+        neo4j.query("""
+                MATCH (a2:Account {id: 'a2'}), (d:Device {id: 'd1'})
+                CREATE (a2)-[:USES_DEVICE {firstSeen: datetime(), lastSeen: datetime()}]->(d)""").run();
+
+        mvc.perform(get("/investigation/shared-devices"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].fingerprint").value("fp-1"))
+                .andExpect(jsonPath("$[0].qtdContas").value(2));
+        mvc.perform(get("/investigation/shared-devices/fp-1/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[?(@.conta=='a1')].titular").value("Ana"));
+    }
 }
