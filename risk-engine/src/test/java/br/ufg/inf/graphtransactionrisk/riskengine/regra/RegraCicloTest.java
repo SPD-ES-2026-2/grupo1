@@ -61,4 +61,25 @@ class RegraCicloTest {
         assertEquals("CICLO", regra.codigo());
         assertEquals(40, regra.peso());
     }
+
+    @Test
+    void usaJanelaEFaixaDeContasConfiguradas() {
+        RegraCiclo configurada = new RegraCiclo(consultas, Duration.ofDays(3), 4, 6);
+
+        configurada.dispara(Transacoes.padrao());
+
+        assertEquals(Transacoes.MOMENTO.minus(Duration.ofDays(3)), consultas.ultimoDesde);
+        assertEquals(3, consultas.ultimoMinTransferencias);
+        assertEquals(5, consultas.ultimoMaxTransferencias);
+    }
+
+    @Test
+    void cicloDeDuasContasProcuraUmaTransferenciaDeVolta() {
+        RegraCiclo configurada = new RegraCiclo(consultas, Duration.ofDays(7), 2, 2);
+
+        configurada.dispara(Transacoes.padrao());
+
+        assertEquals(1, consultas.ultimoMinTransferencias);
+        assertEquals(1, consultas.ultimoMaxTransferencias);
+    }
 }
