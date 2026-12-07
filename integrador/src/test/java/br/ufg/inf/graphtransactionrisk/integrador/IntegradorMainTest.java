@@ -25,6 +25,7 @@ import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.massa.ConfiguracaoMassa;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
+import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritorNegocioJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.roteamento.RotaRoteamento;
 import br.ufg.inf.graphtransactionrisk.integrador.traducao.Tradutores;
 import java.time.Duration;
@@ -46,10 +47,11 @@ class IntegradorMainTest {
     private final RepositorioEventosProcessadosJdbc processados = mock(RepositorioEventosProcessadosJdbc.class);
     private final RepositorioDeadLetterJdbc deadLetters = mock(RepositorioDeadLetterJdbc.class);
     private final PublicadorDlqRedis publicadorDlq = mock(PublicadorDlqRedis.class);
+    private final EscritorNegocioJdbc negocio = mock(EscritorNegocioJdbc.class);
     private final RotaRoteamento rotas = new RotaRoteamento(Tradutores.doDesktop(), mock(MapeadorIds.class), escritor,
             mock(RepositorioEventosProcessados.class), FalhasParaTeste.SEM_ATRASO, new FalhasParaTeste().encaminhador());
     private final IntegradorMain.Componentes componentes = new IntegradorMain.Componentes(escritor, mapeador,
-            processados, deadLetters, publicadorDlq, ConfiguracaoFalhas.PADRAO, rotas);
+            processados, deadLetters, publicadorDlq, negocio, ConfiguracaoFalhas.PADRAO, rotas);
 
     @AfterEach
     void fechar() throws Exception {
@@ -85,11 +87,13 @@ class IntegradorMainTest {
 
         assertDoesNotThrow(() -> IntegradorMain.encerrar(reprocessador, escuta, camel, componentes));
 
-        InOrder ordem = inOrder(reprocessador, escuta, publicadorDlq, escritor, mapeador, processados, deadLetters);
+        InOrder ordem = inOrder(reprocessador, escuta, publicadorDlq, escritor, negocio, mapeador, processados,
+                deadLetters);
         ordem.verify(reprocessador).close();
         ordem.verify(escuta).close();
         ordem.verify(publicadorDlq).close();
         ordem.verify(escritor).close();
+        ordem.verify(negocio).close();
         ordem.verify(mapeador).close();
         ordem.verify(processados).close();
         ordem.verify(deadLetters).close();
@@ -103,6 +107,7 @@ class IntegradorMainTest {
 
         assertDoesNotThrow(() -> IntegradorMain.encerrar(null, null, camel, componentes));
         assertTrue(camel.isStopped());
+        verify(negocio).close();
         verify(mapeador).close();
         verify(processados).close();
         verify(deadLetters).close();
@@ -131,6 +136,17 @@ class IntegradorMainTest {
         verify(escuta).close();
         verify(escritor).close();
         verify(mapeador).close();
+        verify(deadLetters).close();
+    }
+
+    @Test
+    void encerrar_registra_falha_ao_fechar_o_escritor_de_negocio_sem_propagar() throws Exception {
+        camel.start();
+        doThrow(new IllegalStateException("falha ao fechar")).when(negocio).close();
+
+        assertDoesNotThrow(() -> IntegradorMain.encerrar(null, null, camel, componentes));
+        verify(mapeador).close();
+        verify(processados).close();
         verify(deadLetters).close();
     }
 

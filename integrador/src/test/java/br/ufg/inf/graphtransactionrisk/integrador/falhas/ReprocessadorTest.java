@@ -218,7 +218,8 @@ class ReprocessadorTest {
     void canal_sem_tratamento_termina_sem_resultado_e_conta_como_falha() {
         String daApi = JsonEventos.paraJson(CrudOperation.daApi("transaction.decided", "RiskDecision",
                 UUID.randomUUID().toString(), UUID.randomUUID(), Map.of("score", 70)));
-        long id = repo.registrar(new DeadLetter.Nova(Canais.NEO_EVENTS, null, null, null, StatusDeadLetter.PENDENTE,
+        // canal que a rota não trata (spd.neo.events agora é tratado e daria INVALIDO para RiskDecision)
+        long id = repo.registrar(new DeadLetter.Nova("spd.outro.canal", null, null, null, StatusDeadLetter.PENDENTE,
                 "x", 4, daApi));
 
         reprocessador.reprocessarPendentes();

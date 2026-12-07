@@ -7,11 +7,14 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 
 /**
- * Saída do receptor idempotente: último passo de {@value RotaRoteamento#ID_PG_PARA_NEO}. Grava o
- * {@code eventId} em {@code processed_event} depois que o {@link AplicadorEscrita} terminou sem erro
- * (resultado {@code APLICADO} ou {@code OBSOLETO}: os dois contam como tratados).
+ * Saída do receptor idempotente: último passo de {@value RotaRoteamento#ID_PG_PARA_NEO} e de
+ * {@value RotaRoteamento#ID_NEO_PARA_PG}. Grava o {@code eventId} em {@code processed_event} depois
+ * que a escrita no destino terminou sem erro ({@link AplicadorEscrita} ou {@link AplicadorEscritaNegocio}
+ * seguido do {@link CompletadorPgId}; resultado {@code APLICADO} ou {@code OBSOLETO}: os dois contam
+ * como tratados).
  *
- * <p>Evento que falhou (inválido, tradução, Neo4j fora do ar) não chega aqui: a {@code onException}
+ * <p>Evento que falhou (inválido, tradução, Neo4j ou PostgreSQL fora do ar,
+ * pai ainda não sincronizado) não chega aqui: a {@code onException}
  * com {@code handled(true)} interrompe a rota antes deste passo, então ele não é registrado e pode
  * ser reprocessado. Por isso não se usa o EIP {@code idempotentConsumer} do Camel, que confirmaria o
  * evento no repositório mesmo depois de uma falha tratada.

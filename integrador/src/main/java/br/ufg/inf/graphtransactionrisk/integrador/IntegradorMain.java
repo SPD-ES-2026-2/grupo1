@@ -11,6 +11,7 @@ import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEvento
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.massa.ConfiguracaoMassa;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
+import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritorNegocioJdbc;
 import br.ufg.inf.graphtransactionrisk.integrador.roteamento.RotaRoteamento;
 import br.ufg.inf.graphtransactionrisk.integrador.traducao.Tradutores;
 import io.lettuce.core.RedisURI;
@@ -23,7 +24,8 @@ import org.apache.camel.impl.DefaultCamelContext;
 /**
  * Ponto de partida do integrador: confere PostgreSQL e Neo4j, sobe o Camel com a
  * {@link RotaRoteamento} e assina os canais de eventos do Redis ({@code REDIS_URI}, padrão
- * {@value #URI_PADRAO}).
+ * {@value #URI_PADRAO}): {@code spd.pg.events} (desktop → Neo4j) e {@code spd.neo.events}
+ * (API → PostgreSQL, docs/06-sincronizacao-api-postgres.md).
  *
  * <p>Conexões: as mesmas variáveis da carga de demonstração ({@link ConfiguracaoMassa}), lidas do
  * ambiente ou do {@code .env}: {@code POSTGRES_HOST/PORT/DB/USER/PASSWORD} e
@@ -59,7 +61,8 @@ public final class IntegradorMain {
      */
     record Componentes(EscritorNeo4j escritor, MapeadorIdsJdbc mapeador,
                        RepositorioEventosProcessadosJdbc processados, RepositorioDeadLetterJdbc deadLetters,
-                       PublicadorDlqRedis publicadorDlq, ConfiguracaoFalhas falhas, RotaRoteamento rotas) {
+                       PublicadorDlqRedis publicadorDlq, EscritorNegocioJdbc negocio, ConfiguracaoFalhas falhas,
+                       RotaRoteamento rotas) {
     }
 
     public static void main(String[] args) throws InterruptedException {
@@ -91,9 +94,10 @@ public final class IntegradorMain {
 
     /**
      * Conecta ao Neo4j (criando as restrições) e ao PostgreSQL (criando o schema {@code integracao},
-     * com {@code id_mapping}, {@code processed_event} e {@code dead_letter}), e monta tradutores,
-     * receptor idempotente, dead-letter e rotas. O repositório da dead-letter e o publicador de
-     * {@code spd.dlq} abrem conexão só no primeiro uso. Se algo falhar, fecha o que já abriu e
+     * com {@code id_mapping}, {@code processed_event} e {@code dead_letter}), e monta tradutores (do
+     * desktop e da API), receptor idempotente, dead-letter, escritor do esquema de negócio e rotas. O
+     * repositório da dead-letter, o escritor de negócio e o publicador de {@code spd.dlq} abrem conexão
+     * só no primeiro uso. Se algo falhar, fecha o que já abriu e
      * propaga a exceção.
      */
     static Componentes montar(ConfiguracaoMassa config, String redisUri, ConfiguracaoFalhas falhas) {
@@ -109,10 +113,14 @@ public final class IntegradorMain {
                     config.pgUrl(), config.pgUsuario(), config.pgSenha());
             RepositorioDeadLetterJdbc deadLetters = RepositorioDeadLetterJdbc.comDriverManager(
                     config.pgUrl(), config.pgUsuario(), config.pgSenha());
+            EscritorNegocioJdbc negocio = EscritorNegocioJdbc.comDriverManager(
+                    config.pgUrl(), config.pgUsuario(), config.pgSenha());
             PublicadorDlqRedis publicadorDlq = new PublicadorDlqRedis(RedisURI.create(redisUri));
             RotaRoteamento rotas = new RotaRoteamento(Tradutores.doDesktop(), mapeador, escritor, processados,
-                    falhas, new EncaminhadorDlq(deadLetters, publicadorDlq));
-            return new Componentes(escritor, mapeador, processados, deadLetters, publicadorDlq, falhas, rotas);
+                    falhas, new EncaminhadorDlq(deadLetters, publicadorDlq),
+                    new RotaRoteamento.DependenciasApi(Tradutores.daApi(), negocio));
+            return new Componentes(escritor, mapeador, processados, deadLetters, publicadorDlq, negocio, falhas,
+                    rotas);
         } catch (RuntimeException e) {
             if (mapeador != null) {
                 mapeador.close();
@@ -137,7 +145,8 @@ public final class IntegradorMain {
     /**
      * Para o reprocessamento (esperando o ciclo em andamento), fecha a escuta (para de receber e
      * esvazia a fila), depois o Camel, o publicador de {@code spd.dlq}, o Neo4j e as conexões com o
-     * PostgreSQL (mapeador, eventos processados e dead-letter). Falhas ao fechar são registradas e
+     * PostgreSQL (escritor de negócio, mapeador, eventos processados e dead-letter). Tudo que usa as
+     * conexões para antes delas. Falhas ao fechar são registradas e
      * não interrompem as demais. Qualquer argumento pode ser {@code null}.
      */
     static void encerrar(Reprocessador reprocessador, EscutaRedis escuta, CamelContext camel, Componentes componentes) {
@@ -147,6 +156,7 @@ public final class IntegradorMain {
         if (componentes != null) {
             fechar("o publicador de spd.dlq", componentes.publicadorDlq());
             fechar("o driver do Neo4j", componentes.escritor());
+            fechar("a conexão do escritor de negócio", componentes.negocio());
             fechar("a conexão do mapeador de IDs", componentes.mapeador());
             fechar("a conexão dos eventos processados", componentes.processados());
             fechar("a conexão da dead-letter", componentes.deadLetters());

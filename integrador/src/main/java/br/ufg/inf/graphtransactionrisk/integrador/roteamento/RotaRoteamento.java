@@ -8,7 +8,9 @@ import br.ufg.inf.graphtransactionrisk.integrador.falhas.PoliticaRetry;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessados;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
+import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritorNegocio;
 import br.ufg.inf.graphtransactionrisk.integrador.traducao.Tradutor;
+import br.ufg.inf.graphtransactionrisk.integrador.traducao.TradutorApi;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -24,18 +26,24 @@ import org.apache.camel.model.ChoiceDefinition;
  * <ul>
  *   <li>{@value #ID_ENTRADA}: consome {@value EscutaRedis#DESTINO} (corpo String JSON bruto e header
  *       {@value EscutaRedis#HEADER_CANAL}), valida o envelope ({@link ValidadorEnvelope}) e faz o
- *       Content-Based Router pelo canal: {@code spd.pg.events} segue para {@value #DESTINO_PG}; os
- *       demais canais são só registrados.</li>
- *   <li>{@value #ID_PG_PARA_NEO}: receptor idempotente ({@link VerificadorDuplicata}) → Message
- *       Router por {@code entityType} → tradutor da entidade → {@link AplicadorEscrita} (Neo4j) →
- *       {@link RegistradorProcessado}.</li>
+ *       Content-Based Router pelo canal: {@code spd.pg.events} segue para {@value #DESTINO_PG},
+ *       {@code spd.neo.events} para {@value #DESTINO_NEO}; outros canais são só registrados.</li>
+ *   <li>{@value #ID_PG_PARA_NEO} (desktop → Neo4j): receptor idempotente ({@link VerificadorDuplicata})
+ *       → Message Router por {@code entityType} → tradutor da entidade → {@link AplicadorEscrita}
+ *       (Neo4j) → {@link RegistradorProcessado}.</li>
+ *   <li>{@value #ID_NEO_PARA_PG} (API → PostgreSQL, docs/06-sincronizacao-api-postgres.md): receptor
+ *       idempotente → Message Router por {@code entityType} → tradutor da API
+ *       ({@link ProcessadorTraducaoApi}) → {@link AplicadorEscritaNegocio} (PostgreSQL por JDBC) →
+ *       {@link CompletadorPgId} ({@code pgId} no nó do Neo4j) → {@link RegistradorProcessado}.</li>
  * </ul>
+ * Nas duas rotas, {@code entityType} sem tradutor (por exemplo {@code RiskDecision}, cuja
+ * sincronização é a issue #38) é evento inválido.
  *
  * <p>Idempotência (issue #39): o {@code eventId} é consultado em {@code processed_event} logo no
- * início de {@value #ID_PG_PARA_NEO}; se já estiver lá, a troca termina com {@code resultado} =
- * {@code DUPLICADO}, sem tradução nem escrita. O registro só acontece como último passo, depois de a
- * escrita terminar sem erro ({@code APLICADO} ou {@code OBSOLETO}). Vale só para
- * {@code spd.pg.events}: os demais canais ainda não têm tratamento e não são registrados.
+ * início de {@value #ID_PG_PARA_NEO} e de {@value #ID_NEO_PARA_PG}; se já estiver lá, a troca termina
+ * com {@code resultado} = {@code DUPLICADO}, sem tradução nem escrita. O registro só acontece como
+ * último passo, depois de a escrita terminar sem erro ({@code APLICADO} ou {@code OBSOLETO}). Vale
+ * para {@code spd.pg.events} e {@code spd.neo.events}; outros canais não são tratados nem registrados.
  *
  * <p>Falhas (issue #42, docs/06-tratamento-falhas.md). As {@code onException} são globais deste
  * builder, então valem para todas as rotas dele (inclusive as que vierem depois):
@@ -54,8 +62,11 @@ import org.apache.camel.model.ChoiceDefinition;
  * nenhum processador altera a troca antes de lançar; a tradução só cria mapeamentos
  * ({@code resolverOuCriar}, idempotente); o {@link AplicadorEscrita} roda dentro de
  * {@code aplicarSeMaisRecente}, que faz rollback se a escrita no Neo4j falhar ({@code last_occurred_at}
- * não avança); e o {@link RegistradorProcessado} é o último passo, então o evento só é registrado
- * depois de uma escrita bem-sucedida. O retry acontece na thread de entrega da {@code EscutaRedis}
+ * não avança); o {@link AplicadorEscritaNegocio} grava numa transação JDBC desfeita em qualquer erro
+ * (pai ainda não sincronizado inclusive); o {@link CompletadorPgId} é idempotente; e o
+ * {@link RegistradorProcessado} é o último passo, então o evento só é registrado depois de uma
+ * escrita bem-sucedida. Exceções {@code SemRetry} (violação de restrição no PostgreSQL) não são
+ * repetidas pela rota. O retry acontece na thread de entrega da {@code EscutaRedis}
  * e a bloqueia enquanto espera (por isso os atrasos padrão são curtos).
  */
 public class RotaRoteamento extends RouteBuilder {
@@ -63,6 +74,8 @@ public class RotaRoteamento extends RouteBuilder {
     public static final String ID_ENTRADA = "crud-entrada";
     public static final String ID_PG_PARA_NEO = "pg-para-neo";
     public static final String DESTINO_PG = "direct:pg-para-neo";
+    public static final String ID_NEO_PARA_PG = "neo-para-pg";
+    public static final String DESTINO_NEO = "direct:neo-para-pg";
 
     private static final System.Logger LOG = System.getLogger(RotaRoteamento.class.getName());
 
@@ -72,20 +85,60 @@ public class RotaRoteamento extends RouteBuilder {
     private final RepositorioEventosProcessados processados;
     private final ConfiguracaoFalhas falhas;
     private final EncaminhadorDlq dlq;
+    private final DependenciasApi api;
 
     /**
-     * @param falhas parâmetros do retry ({@link ConfiguracaoFalhas#PADRAO} em produção)
-     * @param dlq    destino dos eventos que falharam
+     * O que a rota {@value #ID_NEO_PARA_PG} usa: os tradutores da API (um por {@code entityType}) e o
+     * escritor do esquema de negócio do PostgreSQL.
+     */
+    public record DependenciasApi(List<TradutorApi<?>> tradutores, EscritorNegocio escritor) {
+
+        public DependenciasApi {
+            tradutores = List.copyOf(tradutores);
+            Objects.requireNonNull(escritor, "escritor");
+            Set<String> entidades = new HashSet<>();
+            for (TradutorApi<?> t : tradutores) {
+                if (!entidades.add(t.entityType())) {
+                    throw new IllegalArgumentException("Dois tradutores da API para " + t.entityType());
+                }
+            }
+        }
+
+        /** Sem tradutores: todo evento de {@code spd.neo.events} é inválido. Para testes do outro sentido. */
+        public static DependenciasApi nenhuma() {
+            return new DependenciasApi(List.of(), escrita -> {
+                throw new IllegalStateException("Sem escritor de negócio");
+            });
+        }
+    }
+
+    /**
+     * Só o sentido desktop → Neo4j: {@code spd.neo.events} sem tradutores ({@link DependenciasApi#nenhuma()}).
+     * Mantido para os testes desse sentido.
      */
     public RotaRoteamento(List<Tradutor<?>> tradutores, MapeadorIds ids, EscritorNeo4j escritor,
                           RepositorioEventosProcessados processados, ConfiguracaoFalhas falhas,
                           EncaminhadorDlq dlq) {
+        this(tradutores, ids, escritor, processados, falhas, dlq, DependenciasApi.nenhuma());
+    }
+
+    /**
+     * @param tradutores tradutores do desktop, um por {@code entityType}
+     * @param escritor   Neo4j: escritas do desktop e {@code pgId} dos nós criados pela API
+     * @param falhas     parâmetros do retry ({@link ConfiguracaoFalhas#PADRAO} em produção)
+     * @param dlq        destino dos eventos que falharam
+     * @param api        tradutores da API e escritor do PostgreSQL ({@value #ID_NEO_PARA_PG})
+     */
+    public RotaRoteamento(List<Tradutor<?>> tradutores, MapeadorIds ids, EscritorNeo4j escritor,
+                          RepositorioEventosProcessados processados, ConfiguracaoFalhas falhas,
+                          EncaminhadorDlq dlq, DependenciasApi api) {
         this.tradutores = List.copyOf(tradutores);
         this.ids = Objects.requireNonNull(ids, "ids");
         this.escritor = Objects.requireNonNull(escritor, "escritor");
         this.processados = Objects.requireNonNull(processados, "processados");
         this.falhas = Objects.requireNonNull(falhas, "falhas");
         this.dlq = Objects.requireNonNull(dlq, "dlq");
+        this.api = Objects.requireNonNull(api, "api");
         Set<String> entidades = new HashSet<>();
         for (Tradutor<?> t : this.tradutores) {
             if (!entidades.add(t.entityType())) {
@@ -115,14 +168,16 @@ public class RotaRoteamento extends RouteBuilder {
                 .process(troca -> registrarFalha(troca, "Falha ao processar evento; tentativas esgotadas"))
                 .process(dlq);
 
-        // o receptor idempotente (#39) fica no início de pg-para-neo: depois da validação e só
-        // para spd.pg.events, que é o único canal tratado por enquanto
+        // o receptor idempotente (#39) fica no início de pg-para-neo e de neo-para-pg: depois da
+        // validação e só para os dois canais tratados
         from(EscutaRedis.DESTINO)
                 .routeId(ID_ENTRADA)
                 .process(new ValidadorEnvelope())
                 .choice()
                     .when(header(EscutaRedis.HEADER_CANAL).isEqualTo(Canais.PG_EVENTS))
                         .to(DESTINO_PG)
+                    .when(header(EscutaRedis.HEADER_CANAL).isEqualTo(Canais.NEO_EVENTS))
+                        .to(DESTINO_NEO)
                     .otherwise()
                         .process(RotaRoteamento::semTratamento)
                 .end();
@@ -141,10 +196,25 @@ public class RotaRoteamento extends RouteBuilder {
                 .process(new AplicadorEscrita(ids, escritor))
                 // último passo: uma exceção antes dele cai na onException (retry/DLQ) e o evento não é registrado
                 .process(new RegistradorProcessado(processados));
+
+        ChoiceDefinition porEntidadeApi = from(DESTINO_NEO)
+                .routeId(ID_NEO_PARA_PG)
+                .process(new VerificadorDuplicata(processados)) // duplicata: encerra aqui (DUPLICADO)
+                .choice();
+        for (TradutorApi<?> tradutor : api.tradutores()) {
+            porEntidadeApi.when(header(ValidadorEnvelope.HEADER_ENTITY_TYPE).isEqualTo(tradutor.entityType()))
+                    .process(new ProcessadorTraducaoApi<>(tradutor));
+        }
+        porEntidadeApi.otherwise()
+                .process(RotaRoteamento::entidadeDesconhecida)
+                .end()
+                .process(new AplicadorEscritaNegocio(api.escritor()))
+                // também em OBSOLETO: completa o pgId de um evento cujo SET falhou depois do commit
+                .process(new CompletadorPgId(escritor))
+                .process(new RegistradorProcessado(processados));
     }
 
     static void semTratamento(Exchange troca) {
-        // spd.neo.events (API → PostgreSQL) não é desta issue
         LOG.log(System.Logger.Level.INFO, "Evento {0} ({1}) do canal {2} sem tratamento nesta versão",
                 troca.getMessage().getHeader(ValidadorEnvelope.HEADER_EVENT_ID),
                 troca.getMessage().getHeader(ValidadorEnvelope.HEADER_EVENT_TYPE),

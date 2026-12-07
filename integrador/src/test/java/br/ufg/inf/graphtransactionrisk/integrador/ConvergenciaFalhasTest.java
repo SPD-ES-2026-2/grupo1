@@ -107,7 +107,7 @@ class ConvergenciaFalhasTest {
     void fechar() {
         ServicosContainers.retomarNeo4j();
         IntegradorMain.encerrar(reprocessador, escuta, camel, new IntegradorMain.Componentes(escritor, mapeador,
-                processados, deadLetters, publicadorDlq, ConfiguracaoFalhas.PADRAO, null));
+                processados, deadLetters, publicadorDlq, null, ConfiguracaoFalhas.PADRAO, null));
         if (desktop != null) {
             desktop.close();
         }

@@ -140,7 +140,8 @@ class RotaRoteamentoTest {
     }
 
     @Test
-    void canal_da_api_nao_chega_aos_tradutores() {
+    void canal_da_api_nao_chega_aos_tradutores_do_desktop() {
+        // esta rota foi montada sem tradutores da API: o evento de spd.neo.events é inválido
         String daApi = JsonEventos.paraJson(CrudOperation.daApi("transaction.decided", "RiskDecision",
                 UUID.randomUUID().toString(), UUID.randomUUID(), Map.of("score", 70, "decision", "BLOQUEAR")));
 
@@ -149,8 +150,17 @@ class RotaRoteamentoTest {
         assertNull(troca.getException());
         verify(escritor, never()).escrever(anyList());
         assertTrue(ids.criados.isEmpty());
+        assertEquals(StatusDeadLetter.INVALIDO, dlq.repositorio.todas().get(0).status());
+        assertTrue(dlq.repositorio.todas().get(0).erro().contains("RiskDecision sem tradutor"),
+                dlq.repositorio.todas().get(0).erro());
+    }
+
+    @Test
+    void canal_desconhecido_e_so_registrado() {
+        enviar("outro.canal", json("customer.created", "Customer", 7L, cliente(), T1));
         assertTrue(log.textos(Level.INFO).stream()
-                .anyMatch(t -> t.contains("spd.neo.events") && t.contains("sem tratamento nesta versão")), log.registros.toString());
+                .anyMatch(t -> t.contains("outro.canal") && t.contains("sem tratamento nesta versão")), log.registros.toString());
+        assertTrue(dlq.repositorio.todas().isEmpty());
     }
 
     @Test

@@ -2,7 +2,10 @@ package br.ufg.inf.graphtransactionrisk.integrador.neo4j;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Config;
@@ -30,6 +33,9 @@ public class EscritorNeo4j implements AutoCloseable {
             "CREATE CONSTRAINT device_fingerprint IF NOT EXISTS FOR (n:Device) REQUIRE n.fingerprint IS UNIQUE",
             "CREATE INDEX tx_timestamp IF NOT EXISTS FOR (n:Transaction) ON (n.timestamp)",
             "CREATE INDEX account_pgid IF NOT EXISTS FOR (n:Account) ON (n.pgId)");
+
+    /** Rótulos dos nós que têm {@code pgId} (AccountDevice é relacionamento, não nó). */
+    static final Set<String> ROTULOS_COM_PGID = Set.of("Customer", "Account", "Device", "Transaction");
 
     private final Driver driver;
 
@@ -86,6 +92,26 @@ public class EscritorNeo4j implements AutoCloseable {
                 return null;
             });
         }
+    }
+
+    /**
+     * Completa com o {@code pgId} o nó criado pela API (docs/modelo-grafo.md, 6.5):
+     * {@code MATCH (n:<rótulo> {id: $id}) SET n.pgId = $pgId}. Idempotente; se o nó não existe (já foi
+     * excluído), não faz nada. Não passa pela API, então não gera evento ("sem eco").
+     *
+     * @param rotulo {@code Customer}, {@code Account}, {@code Device} ou {@code Transaction}
+     */
+    public void gravarPgId(String rotulo, UUID id, long pgId) {
+        escrever(List.of(comandoPgId(rotulo, id, pgId)));
+    }
+
+    static ComandoNeo4j comandoPgId(String rotulo, UUID id, long pgId) {
+        if (!ROTULOS_COM_PGID.contains(rotulo)) {
+            throw new IllegalArgumentException("Rótulo sem pgId: " + rotulo);
+        }
+        Objects.requireNonNull(id, "id");
+        return new ComandoNeo4j("MATCH (n:" + rotulo + " {id: $id}) SET n.pgId = $pgId",
+                Map.of("id", id.toString(), "pgId", pgId));
     }
 
     /** Fecha o driver (e suas conexões). */
