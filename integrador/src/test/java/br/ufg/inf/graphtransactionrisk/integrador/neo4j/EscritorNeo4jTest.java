@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -149,5 +150,26 @@ class EscritorNeo4jTest {
         assertThrows(UnsupportedOperationException.class, () -> c.params().put("x", 1));
         assertEquals(Map.of(), new ComandoNeo4j("RETURN 1", null).params());
         assertThrows(NullPointerException.class, () -> new ComandoNeo4j(null, Map.of()));
+    }
+
+    @Test
+    void gravar_pg_id_faz_match_pelo_id_e_set_do_pg_id() {
+        UUID id = UUID.fromString("6f1d2e3c-4b5a-4968-8776-a5b4c3d2e1f0");
+
+        escritor.gravarPgId("Customer", id, 15L);
+
+        verify(tx).run("MATCH (n:Customer {id: $id}) SET n.pgId = $pgId", Map.of("id", id.toString(), "pgId", 15L));
+        for (String rotulo : List.of("Account", "Device", "Transaction")) {
+            assertTrue(EscritorNeo4j.comandoPgId(rotulo, id, 1L).cypher().startsWith("MATCH (n:" + rotulo + " {id: $id})"));
+        }
+    }
+
+    @Test
+    void gravar_pg_id_recusa_rotulo_sem_pg_id_e_id_nulo() {
+        UUID id = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> escritor.gravarPgId("AccountDevice", id, 1L));
+        assertThrows(IllegalArgumentException.class, () -> escritor.gravarPgId("Customer) DETACH DELETE (n", id, 1L));
+        assertThrows(NullPointerException.class, () -> escritor.gravarPgId("Customer", null, 1L));
+        verify(driver, never()).session();
     }
 }
