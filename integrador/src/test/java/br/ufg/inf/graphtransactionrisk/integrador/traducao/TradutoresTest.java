@@ -71,14 +71,14 @@ class TradutoresTest {
 
         UUID id = uuid("Customer", 7);
         assertEquals(new Traducao<>(Traducao.Acao.GRAVAR, "Customer", 7L,
-                new Customer(id, "Ana Souza", "123.456.789-00", Instant.parse("2026-11-01T10:00:00Z"))), t);
+                new Customer(id, "Ana Souza", "123.456.789-00", Instant.parse("2026-11-01T10:00:00Z"), null)), t);
 
         List<ComandoNeo4j> comandos = tradutor.paraNeo4j(t);
         assertEquals(1, comandos.size());
         assertTrue(comandos.get(0).cypher().startsWith("MERGE (c:Customer {id: $id})"));
         assertTrue(comandos.get(0).cypher().contains("c.createdAt = datetime($createdAt)"));
         assertEquals(mapa("id", id.toString(), "pgId", 7L, "name", "Ana Souza", "document", "123.456.789-00",
-                "createdAt", "2026-11-01T10:00:00Z"), comandos.get(0).params());
+                "createdAt", "2026-11-01T10:00:00Z", "endereco", Map.of()), comandos.get(0).params());
     }
 
     @Test
@@ -87,7 +87,7 @@ class TradutoresTest {
         Traducao<Customer> t = tradutor.paraCanonico(evento("customer.deleted", "Customer", 7L, Map.of()), ids);
 
         assertEquals(Traducao.Acao.REMOVER, t.acao());
-        assertEquals(new Customer(uuid("Customer", 7), null, null, null), t.entidade());
+        assertEquals(new Customer(uuid("Customer", 7), null, null, null, null), t.entidade());
         assertEquals(List.of(new ComandoNeo4j("MATCH (n:Customer {id: $id}) DETACH DELETE n",
                 Map.of("id", uuid("Customer", 7).toString()))), tradutor.paraNeo4j(t));
         assertEquals(List.of("Customer:7"), ids.criados);
