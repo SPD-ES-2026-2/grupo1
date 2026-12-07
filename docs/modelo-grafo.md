@@ -6,29 +6,33 @@
 ## 1. Convenções
 
 - Todo nó tem `id` (UUID do **modelo canônico**) e `pgId` (chave primária no PostgreSQL). O mapeamento completo está em [mapeamento-ids.md](mapeamento-ids.md).
+- **Nós criados pela API.** A API grava o nó completo, com o UUID que ela mesma gerou, mas **sem `pgId`** (o Neo4j não guarda propriedades nulas). O `pgId` é preenchido pelo integrador depois que a entidade é inserida no PostgreSQL (seção 6.5). Diferente de um nó "esboço", esse nó já tem todas as propriedades; só falta a chave do PostgreSQL.
 - Nomes de rótulos em `PascalCase`, relacionamentos em `SNAKE_CASE`, propriedades em `camelCase`.
 - Datas como `datetime` do Neo4j; valores monetários como `float`.
 - **Nós "esboço".** Os eventos podem chegar fora de ordem (por exemplo, a transação antes da conta). Por isso as escritas usam `MERGE` também nos nós referenciados: se o nó ainda não existe, é criado só com o `id` e completado quando o evento da própria entidade chegar. Assim nenhum relacionamento se perde.
 
 ## 2. Nós
 
+Propriedades do Neo4j não podem ser mapas, por isso o endereço do cliente fica em propriedades com prefixo `address` (`address.street` → `addressStreet`). O prefixo evita confusão com `Account.number`.
+
 | Rótulo | Propriedade | Tipo | Observação |
 |---|---|---|---|
 | `Customer` | `id` | string (UUID) | único |
-| | `pgId` | inteiro | |
+| | `pgId` | inteiro | ausente em nó criado pela API até a sincronização |
 | | `name`, `document` | string | |
 | | `createdAt` | datetime | |
+| | `addressStreet`, `addressNumber`, `addressCity`, `addressState`, `addressZipCode` | string | endereço do cliente (objeto de valor `address` do modelo canônico) |
 | `Account` | `id` | string (UUID) | único |
-| | `pgId` | inteiro | |
+| | `pgId` | inteiro | ausente em nó criado pela API até a sincronização |
 | | `number`, `status` | string | `status` ∈ {ATIVA, BLOQUEADA, ENCERRADA} |
 | | `openedAt` | datetime | data real de abertura (vem do evento) |
 | `Device` | `id` | string (UUID) | único |
 | | `fingerprint` | string | único (restrição `device_fingerprint`); ausente no nó "esboço". A identificação é pelo `id` (seção 6.4) |
-| | `pgId` | inteiro | |
+| | `pgId` | inteiro | ausente em nó criado pela API até a sincronização |
 | | `os` | string | opcional |
 | | `firstSeenAt` | datetime | |
 | `Transaction` | `id` | string (UUID) | único |
-| | `pgId` | inteiro | |
+| | `pgId` | inteiro | ausente em nó criado pela API até a sincronização |
 | | `amount` | float | convertido do texto do modelo canônico com `toFloat` |
 | | `currency`, `channel` | string | |
 | | `timestamp` | datetime | |
@@ -69,6 +73,7 @@ graph LR
 | PostgreSQL (JPA) | Neo4j |
 |---|---|
 | tabela `customer` | nó `Customer` |
+| tabela `address` (FK `customer.address_id`, 1:1) | propriedades `address…` do nó `Customer` |
 | tabela `account` (FK `customer_id`, 1:N) | nó `Account` + relacionamento `OWNS` |
 | tabela `device` | nó `Device` |
 | tabela associativa conta–dispositivo (N:M) | relacionamento `USES_DEVICE` |
@@ -98,12 +103,18 @@ Todas as escritas podem ser repetidas ou chegar fora de ordem sem duplicar nem p
 ### 6.1 Cliente
 
 ```cypher
-// Parâmetros: $id, $pgId, $name, $document, $createdAt
+// Parâmetros: $id, $pgId, $name, $document, $createdAt,
+//             $street, $number, $city, $state, $zipCode
 MERGE (c:Customer {id: $id})
 SET c.pgId = $pgId,
     c.name = $name,
     c.document = $document,
-    c.createdAt = datetime($createdAt);
+    c.createdAt = datetime($createdAt),
+    c.addressStreet = $street,
+    c.addressNumber = $number,
+    c.addressCity = $city,
+    c.addressState = $state,
+    c.addressZipCode = $zipCode;
 ```
 
 ### 6.2 Conta
@@ -181,6 +192,18 @@ DELETE u;
 ```
 
 `device.deleted` remove o nó e seus relacionamentos (`MATCH (n:Device {id: $id}) DETACH DELETE n`), mantendo o mapeamento (regra 6 de [mapeamento-ids.md](mapeamento-ids.md)). Os comandos de um evento rodam numa única transação do Neo4j.
+
+### 6.5 `pgId` de nós criados pela API
+
+Depois de inserir no PostgreSQL uma entidade criada pela API ([mapeamento-ids.md](mapeamento-ids.md), regra 4), o integrador completa o nó com o `pgId`. O rótulo vem do `entityType` do evento:
+
+```cypher
+// Parâmetros: $id, $pgId (rótulo: Customer, Account, Device ou Transaction)
+MATCH (n:Customer {id: $id})
+SET n.pgId = $pgId;
+```
+
+A escrita usa `MATCH`: se o nó já foi excluído pela API, não há o que completar. Repetir o comando não muda o resultado, e ele não passa pela API, então não gera evento em `spd.neo.events` (regra 8, "sem eco").
 
 ## 7. Consultas de investigação
 

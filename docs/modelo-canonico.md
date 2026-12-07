@@ -1,10 +1,10 @@
 # Modelo canônico de dados
 
-O modelo canônico é a representação neutra das entidades do sistema, independente de PostgreSQL (JPA) e de Neo4j. O integrador traduz **PostgreSQL → canônico → Neo4j** e o caminho inverso, de modo que nenhum dos dois bancos precise conhecer o outro.
+O modelo canônico é a representação neutra das entidades do sistema, independente de PostgreSQL (JPA) e de Neo4j. O integrador traduz **PostgreSQL → canônico → Neo4j** (cadastros feitos no desktop) e **Neo4j → canônico → PostgreSQL** (cadastros feitos pela API e decisões de risco), de modo que nenhum dos dois bancos precise conhecer o outro.
 
 ## Convenções
 
-- **IDs:** UUID (v4), gerados pelo integrador na primeira vez que uma entidade é vista. A relação com o ID do PostgreSQL está em [mapeamento-ids.md](mapeamento-ids.md).
+- **IDs:** UUID (v4), gerados por quem cria a entidade: pelo integrador, na primeira vez que vê uma entidade criada no desktop, ou pela própria API, ao criar a entidade. A relação com o ID do PostgreSQL está em [mapeamento-ids.md](mapeamento-ids.md).
 - **Datas:** ISO-8601 em UTC (ex.: `2026-11-27T14:03:22Z`).
 - **Dinheiro:** `amount` como decimal em texto (ex.: `"1500.00"`) para não perder precisão, mais `currency` em ISO-4217 (ex.: `BRL`).
 - **Nomes:** campos em `camelCase`, em inglês, iguais aos usados no grafo ([modelo-grafo.md](modelo-grafo.md)).
@@ -19,6 +19,19 @@ O modelo canônico é a representação neutra das entidades do sistema, indepen
 | `name` | texto | sim | Nome do cliente |
 | `document` | texto | sim | Documento (CPF/CNPJ) |
 | `createdAt` | data/hora | sim | Criação do cadastro |
+| `address` | `Address` | sim | Endereço do cliente (objeto de valor, abaixo) |
+
+#### Address (objeto de valor do Customer)
+
+| Campo | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `street` | texto | sim | Logradouro |
+| `number` | texto (até 20) | sim | Número |
+| `city` | texto | sim | Cidade |
+| `state` | texto (2 letras) | sim | UF |
+| `zipCode` | texto (até 9) | sim | CEP |
+
+O endereço não tem UUID próprio nem linha em `id_mapping`: é identificado pelo cliente (relação 1:1) e criado, alterado e excluído junto com ele. Dois clientes com o mesmo endereço têm dois objetos iguais, e não um endereço compartilhado.
 
 ### Account
 
@@ -92,6 +105,7 @@ erDiagram
 | Canônico | PostgreSQL (JPA) | Neo4j |
 |---|---|---|
 | `Customer` | tabela `customer` | nó `Customer` |
+| `Customer.address` | tabela `address` (FK `customer.address_id`, 1:1) | propriedades `address…` do nó `Customer` |
 | `Account` | tabela `account` | nó `Account` + `OWNS` |
 | `Device` | tabela `device` | nó `Device` |
 | `AccountDevice` | tabela associativa | relacionamento `USES_DEVICE` |
