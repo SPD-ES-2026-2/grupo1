@@ -29,6 +29,26 @@ public record ConfiguracaoMassa(String pgUrl, String pgUsuario, String pgSenha,
                 neoUri, valor("NEO4J_USER", arquivo, "neo4j"), neoSenha);
     }
 
+    /**
+     * Só as conexões do Neo4j (os campos do PostgreSQL ficam nulos), para quem não usa o PostgreSQL,
+     * como o simulador de latência. Exige apenas {@code NEO4J_PASSWORD}.
+     */
+    public static ConfiguracaoMassa carregarSoNeo4j() {
+        Map<String, String> arquivo = lerArquivoEnv();
+        String neoSenha = valor("NEO4J_PASSWORD", arquivo, null);
+        if (neoSenha == null) {
+            throw new IllegalStateException("Defina NEO4J_PASSWORD no ambiente ou em um arquivo .env na raiz do projeto");
+        }
+        String neoUri = "bolt://" + valor("NEO4J_HOST", arquivo, "localhost") + ":"
+                + valor("NEO4J_BOLT_PORT", arquivo, "7687");
+        return new ConfiguracaoMassa(null, null, null, neoUri, valor("NEO4J_USER", arquivo, "neo4j"), neoSenha);
+    }
+
+    /** Valor de {@code chave} no ambiente ou no {@code .env}, ou {@code padrao}. */
+    public static String variavel(String chave, String padrao) {
+        return valor(chave, lerArquivoEnv(), padrao);
+    }
+
     private static String valor(String chave, Map<String, String> arquivo, String padrao) {
         String ambiente = System.getenv(chave);
         if (ambiente != null && !ambiente.isBlank()) {
