@@ -27,6 +27,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * Testcontainers ao final. Na partida, o PostgreSQL recebe o esquema de negócio
  * ({@code db/schema-negocio.sql}, gerado a partir das entidades do desktop) e o schema
  * {@code integracao}. Use {@link #limpar()} antes de cada teste para partir de bancos vazios.
+ * {@link #pausarNeo4j()} e {@link #retomarNeo4j()} simulam o Neo4j fora do ar.
  *
  * <p>As classes de teste que usam este helper devem ter
  * {@code @Testcontainers(disabledWithoutDocker = true)}: sem Docker elas são ignoradas, e os
@@ -82,10 +83,27 @@ public final class ServicosContainers {
         executarSql("""
                 TRUNCATE address, customer, account, device, account_device, card, merchant, "transaction",
                          risk_rule, risk_decision, risk_decision_rule,
-                         integracao.id_mapping, integracao.processed_event
+                         integracao.id_mapping, integracao.processed_event, integracao.dead_letter
                 RESTART IDENTITY CASCADE""");
         try (Driver driver = driverNeo4j(); Session sessao = driver.session()) {
             sessao.executeWrite(tx -> tx.run("MATCH (n) DETACH DELETE n").consume());
+        }
+    }
+
+    /**
+     * Congela o container do Neo4j ({@code docker pause}) sem mudar a porta mapeada: conexões novas
+     * não completam o handshake Bolt. Sempre chame {@link #retomarNeo4j()} depois (em {@code finally}).
+     */
+    public static void pausarNeo4j() {
+        NEO4J.getDockerClient().pauseContainerCmd(NEO4J.getContainerId()).exec();
+    }
+
+    /** Desfaz {@link #pausarNeo4j()}; não faz nada se o container não estiver pausado. */
+    public static void retomarNeo4j() {
+        Boolean pausado = NEO4J.getDockerClient().inspectContainerCmd(NEO4J.getContainerId()).exec()
+                .getState().getPaused();
+        if (Boolean.TRUE.equals(pausado)) {
+            NEO4J.getDockerClient().unpauseContainerCmd(NEO4J.getContainerId()).exec();
         }
     }
 
