@@ -59,7 +59,7 @@ WHERE a.number LIKE 'DEMO-%'
 GROUP BY d.decision;   -- APROVAR 92, BLOQUEAR 1, REVISAR 5
 ```
 
-O `integracao.id_mapping` recebe 273 linhas (60 `Customer`, 60 `Account`, 55 `Device`, 98 `Transaction`). Rodar a carga de novo mantém exatamente essas contagens nos dois bancos (é o que o teste `CargaDemoIntegracaoTest` verifica: `CARGA_DEMO_IT=true mvn -pl integrador test -Dtest=CargaDemoIntegracaoTest`).
+O `integracao.id_mapping` recebe 273 linhas (60 `Customer`, 60 `Account`, 55 `Device`, 98 `Transaction`). Rodar a carga de novo mantém exatamente essas contagens nos dois bancos (é o que o teste `CargaDemoIntegracaoTest` verifica, com PostgreSQL e Neo4j em containers do Testcontainers: `mvn -pl integrador -am test -Dtest=CargaDemoIntegracaoTest -Dsurefire.failIfNoSpecifiedTests=false`, com o Docker rodando).
 
 ## Como funciona
 

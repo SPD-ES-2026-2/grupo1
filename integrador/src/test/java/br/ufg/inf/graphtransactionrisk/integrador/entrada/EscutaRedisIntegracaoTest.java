@@ -7,6 +7,7 @@ import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
 import br.ufg.inf.graphtransactionrisk.common.evento.JsonEventos;
 import br.ufg.inf.graphtransactionrisk.common.publicador.PublicadorRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.ServicosContainers;
 import io.lettuce.core.RedisURI;
 import java.util.HashMap;
 import java.util.List;
@@ -19,18 +20,18 @@ import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.component.mock.MockEndpoint;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Redis de verdade: só roda com {@code REDIS_URI} definida ({@code docker compose up -d redis} e
- * {@code REDIS_URI=redis://localhost:6379}). Evidência de que eventos publicados chegam à rota.
+ * Redis de verdade, em container ({@link ServicosContainers}). Evidência de que eventos publicados
+ * chegam à rota. Sem Docker, o teste é ignorado.
  */
-@EnabledIfEnvironmentVariable(named = "REDIS_URI", matches = ".+")
+@Testcontainers(disabledWithoutDocker = true)
 class EscutaRedisIntegracaoTest {
 
     @Test
     void eventos_publicados_nos_dois_canais_chegam_a_rota_camel() throws Exception {
-        String uri = System.getenv("REDIS_URI");
+        String uri = ServicosContainers.redisUri();
         CrudOperation doDesktop = CrudOperation.doDesktop("account.created", "account", 42L,
                 Map.of("number", "IT-0001", "status", "ACTIVE"));
         CrudOperation daApi = CrudOperation.daApi("transaction.decided", "transaction",

@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.integrador.massa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import br.ufg.inf.graphtransactionrisk.integrador.ServicosContainers;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -11,23 +12,29 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Session;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Teste de integração com os bancos reais. Só roda com {@code CARGA_DEMO_IT=true}, com PostgreSQL
- * (schema já criado pelo desktop) e Neo4j no ar: {@code docker compose up -d postgres neo4j}.
+ * Teste de integração com PostgreSQL e Neo4j em containers ({@link ServicosContainers}), partindo de
+ * bancos vazios com o esquema de negócio já criado. Sem Docker, o teste é ignorado.
  */
-@EnabledIfEnvironmentVariable(named = "CARGA_DEMO_IT", matches = "true")
+@Testcontainers(disabledWithoutDocker = true)
 class CargaDemoIntegracaoTest {
+
+    @BeforeEach
+    void bancosVazios() {
+        ServicosContainers.limpar();
+    }
 
     @Test
     void carregar_duas_vezes_nao_duplica_dados() throws Exception {
-        ConfiguracaoMassa config = ConfiguracaoMassa.carregar();
+        ConfiguracaoMassa config = ServicosContainers.config();
         DadosMassa dados = GeradorMassa.gerar(GeradorMassa.SEMENTE_PADRAO, Instant.now().truncatedTo(ChronoUnit.SECONDS));
         List<String> ids = dados.todosOsIds().stream().map(Object::toString).toList();
 
