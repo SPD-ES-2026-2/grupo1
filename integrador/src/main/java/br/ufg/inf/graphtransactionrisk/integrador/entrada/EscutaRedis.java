@@ -1,5 +1,6 @@
 package br.ufg.inf.graphtransactionrisk.integrador.entrada;
 
+import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
@@ -33,7 +34,9 @@ import org.apache.camel.ProducerTemplate;
  *       sozinho. Já a primeira conexão falha rápido: {@link #start()} lança exceção, sem
  *       tentar de novo.</li>
  *   <li>A ordem de chegada é preservada: as mensagens saem da thread de I/O do Lettuce (que não
- *       pode ser bloqueada) e são entregues ao Camel, uma por vez, por uma única thread.</li>
+ *       pode ser bloqueada) e são entregues ao Camel, uma por vez, por uma única thread. O retry
+ *       da rota roda nessa thread e segura as mensagens seguintes enquanto espera.</li>
+ *   <li>{@code spd.dlq} é recusado: o integrador publica nele, e assiná-lo criaria um laço.</li>
  * </ul>
  */
 public class EscutaRedis implements AutoCloseable {
@@ -98,6 +101,10 @@ public class EscutaRedis implements AutoCloseable {
         Objects.requireNonNull(canais, "canais");
         if (canais.isEmpty() || canais.stream().anyMatch(c -> c == null || c.isBlank())) {
             throw new IllegalArgumentException("Informe ao menos um canal, sem nomes vazios: " + canais);
+        }
+        if (canais.contains(Canais.DLQ)) {
+            // o integrador publica em spd.dlq: assinar o próprio canal criaria um laço
+            throw new IllegalArgumentException("A escuta não pode assinar " + Canais.DLQ + ": " + canais);
         }
         return List.copyOf(canais);
     }
