@@ -8,6 +8,8 @@ import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
 import br.ufg.inf.graphtransactionrisk.common.publicador.PublicadorRedis;
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.FalhasParaTeste;
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.Reprocessador;
 import br.ufg.inf.graphtransactionrisk.integrador.massa.ConfiguracaoMassa;
 import io.lettuce.core.RedisURI;
 import java.sql.Connection;
@@ -56,6 +58,7 @@ class IntegradorPontaAPontaTest {
     private IntegradorMain.Componentes componentes;
     private CamelContext camel;
     private EscutaRedis escuta;
+    private Reprocessador reprocessador;
     private PublicadorRedis desktop;
     private Driver neo4j;
     private final List<String> logReceptor = new CopyOnWriteArrayList<>();
@@ -87,12 +90,14 @@ class IntegradorPontaAPontaTest {
         String redis = ServicosContainers.redisUri();
         neo4j = ServicosContainers.driverNeo4j();
 
-        componentes = IntegradorMain.montar(config); // aplica schema-integracao.sql e as restrições
+        // aplica schema-integracao.sql e as restrições
+        componentes = IntegradorMain.montar(config, redis, FalhasParaTeste.SEM_ATRASO);
         julReceptor.addHandler(capturaReceptor);
 
         camel = new DefaultCamelContext();
         escuta = new EscutaRedis(RedisURI.create(redis), camel, IntegradorMain.CANAIS);
-        IntegradorMain.iniciar(camel, componentes.rotas(), escuta);
+        reprocessador = new Reprocessador(componentes.deadLetters(), camel, FalhasParaTeste.SEM_ATRASO.limiteReprocesso());
+        IntegradorMain.iniciar(camel, componentes.rotas(), escuta, reprocessador, FalhasParaTeste.SEM_ATRASO);
         desktop = new PublicadorRedis(redis, Canais.PG_EVENTS);
     }
 
@@ -103,8 +108,7 @@ class IntegradorPontaAPontaTest {
             desktop.close();
         }
         if (componentes != null) {
-            IntegradorMain.encerrar(escuta, camel == null ? new DefaultCamelContext() : camel, componentes.escritor(),
-                    componentes.mapeador(), componentes.processados());
+            IntegradorMain.encerrar(reprocessador, escuta, camel, componentes);
         }
         if (neo4j != null) {
             neo4j.close();

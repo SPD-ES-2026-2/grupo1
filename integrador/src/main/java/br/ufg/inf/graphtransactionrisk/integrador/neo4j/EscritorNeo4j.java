@@ -1,8 +1,11 @@
 package br.ufg.inf.graphtransactionrisk.integrador.neo4j;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.Config;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Session;
@@ -10,7 +13,11 @@ import org.neo4j.driver.Session;
 /**
  * Executa os comandos de um evento no Neo4j em uma única transação ({@code executeWrite}): ou
  * todos são aplicados, ou nenhum. O driver faz novas tentativas só para erros transitórios do
- * próprio Neo4j; retry do evento e dead-letter são da issue #42.
+ * próprio Neo4j; o retry do evento e a dead-letter ficam na rota (docs/06-tratamento-falhas.md).
+ *
+ * <p>O integrador usa {@link #configuracaoIntegrador(Duration, Duration)}: com os padrões do driver,
+ * cada escrita com o Neo4j fora do ar insistiria por até 30 s ({@code maxTransactionRetryTime}),
+ * multiplicando o tempo de retry da rota, que bloqueia a thread de entrega.
  */
 public class EscritorNeo4j implements AutoCloseable {
 
@@ -28,6 +35,25 @@ public class EscritorNeo4j implements AutoCloseable {
 
     public EscritorNeo4j(String uri, String usuario, String senha) {
         this(GraphDatabase.driver(uri, AuthTokens.basic(usuario, senha)));
+    }
+
+    /** Com configuração própria do driver, por exemplo {@link #configuracaoIntegrador(Duration, Duration)}. */
+    public EscritorNeo4j(String uri, String usuario, String senha, Config config) {
+        this(GraphDatabase.driver(uri, AuthTokens.basic(usuario, senha), Objects.requireNonNull(config, "config")));
+    }
+
+    /**
+     * Configuração do driver para o integrador: tempo limite de conexão (inclui o handshake Bolt) e
+     * de obtenção de conexão do pool, e tempo máximo das novas tentativas internas de
+     * {@code executeWrite}. Assim uma escrita com o Neo4j fora do ar falha em poucos segundos e o
+     * retry fica com a rota.
+     */
+    public static Config configuracaoIntegrador(Duration timeoutConexao, Duration retryInterno) {
+        return Config.builder()
+                .withConnectionTimeout(timeoutConexao.toMillis(), TimeUnit.MILLISECONDS)
+                .withConnectionAcquisitionTimeout(timeoutConexao.toMillis() * 2, TimeUnit.MILLISECONDS)
+                .withMaxTransactionRetryTime(retryInterno.toMillis(), TimeUnit.MILLISECONDS)
+                .build();
     }
 
     /** Para testes: recebe o driver pronto (pode ser mock). */

@@ -22,6 +22,11 @@ import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
 import br.ufg.inf.graphtransactionrisk.common.evento.JsonEventos;
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.ConfiguracaoFalhas;
+
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.EncaminhadorDlq;
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.FalhasParaTeste;
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.StatusDeadLetter;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessadosEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.ComandoNeo4j;
@@ -59,12 +64,14 @@ class RotaRoteamentoTest {
     private final MapeadorIdsEmMemoria ids = new MapeadorIdsEmMemoria();
     private final EscritorNeo4j escritor = mock(EscritorNeo4j.class);
     private final RepositorioEventosProcessadosEmMemoria processados = new RepositorioEventosProcessadosEmMemoria();
+    private final FalhasParaTeste dlq = new FalhasParaTeste();
     private ProducerTemplate produtor;
     private CapturaLog log;
 
     @BeforeEach
     void subir() throws Exception {
-        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, processados));
+        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, processados,
+                FalhasParaTeste.SEM_ATRASO, dlq.encaminhador()));
         camel.start();
         produtor = camel.createProducerTemplate();
         log = new CapturaLog(RotaRoteamento.class);
@@ -176,11 +183,14 @@ class RotaRoteamentoTest {
     void evento_invalido_cai_na_on_exception_sem_derrubar_a_rota_e_sem_escrever(String caso, String json) {
         Exchange troca = enviar(PG, json);
 
-        assertNull(troca.getException(), "a onException trata e descarta");
+        assertNull(troca.getException(), "a onException trata e envia para a DLQ");
         verify(escritor, never()).escrever(anyList());
         List<String> avisos = log.textos(Level.WARNING);
         assertEquals(1, avisos.size(), log.registros.toString());
-        assertTrue(avisos.get(0).contains("Evento inválido descartado"), avisos.get(0));
+        assertTrue(avisos.get(0).contains("Evento inválido, sem retry"), avisos.get(0));
+        assertEquals(1, dlq.repositorio.todas().size());
+        assertEquals(StatusDeadLetter.INVALIDO, dlq.repositorio.todas().get(0).status());
+        assertEquals(json, dlq.repositorio.todas().get(0).evento());
         rotasContinuamNoAr();
 
         // a rota segue funcionando para o próximo evento
@@ -220,6 +230,8 @@ class RotaRoteamentoTest {
         assertNull(troca.getException());
         String aviso = log.textos(Level.WARNING).get(0);
         assertTrue(aviso.contains("Falha ao processar evento") && aviso.contains("Neo4j fora do ar"), aviso);
+        verify(escritor, times(1 + FalhasParaTeste.SEM_ATRASO.retryMax())).escrever(anyList());
+        assertEquals(StatusDeadLetter.PENDENTE, dlq.repositorio.todas().get(0).status());
         rotasContinuamNoAr();
 
         // como a escrita falhou, last_occurred_at não avançou: o mesmo evento pode ser aplicado depois
@@ -274,10 +286,14 @@ class RotaRoteamentoTest {
 
     @Test
     void dois_tradutores_para_a_mesma_entidade_e_erro_de_configuracao() {
+        ConfiguracaoFalhas f = FalhasParaTeste.SEM_ATRASO;
+        EncaminhadorDlq d = dlq.encaminhador();
         assertThrows(IllegalArgumentException.class, () -> new RotaRoteamento(
-                List.of(new TradutorCustomer(), new TradutorCustomer()), ids, escritor, processados));
-        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), null, escritor, processados));
-        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), ids, null, processados));
+                List.of(new TradutorCustomer(), new TradutorCustomer()), ids, escritor, processados, f, d));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), null, escritor, processados, f, d));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), ids, null, processados, f, d));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), ids, escritor, processados, null, d));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(List.of(), ids, escritor, processados, f, null));
     }
 
     @Test

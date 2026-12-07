@@ -121,6 +121,23 @@ class EscritorNeo4jTest {
     }
 
     @Test
+    void configuracao_do_integrador_usa_tempos_curtos_e_o_construtor_com_config_falha_rapido() {
+        org.neo4j.driver.Config config = EscritorNeo4j.configuracaoIntegrador(
+                java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(1));
+        assertEquals(2_000, config.connectionTimeoutMillis());
+        assertEquals(4_000, config.connectionAcquisitionTimeoutMillis());
+
+        long inicio = System.nanoTime();
+        try (EscritorNeo4j real = new EscritorNeo4j("bolt://127.0.0.1:1", "neo4j", "senha", config)) {
+            assertThrows(ServiceUnavailableException.class,
+                    () -> real.escrever(List.of(new ComandoNeo4j("RETURN 1", Map.of()))));
+        }
+        assertTrue(System.nanoTime() - inicio < java.util.concurrent.TimeUnit.SECONDS.toNanos(10),
+                "sem o limite, o driver insistiria por até 30 s");
+        assertThrows(NullPointerException.class, () -> new EscritorNeo4j("bolt://127.0.0.1:1", "neo4j", "senha", null));
+    }
+
+    @Test
     void comando_copia_os_parametros_aceita_nulos_e_e_imutavel() {
         Map<String, Object> params = new HashMap<>();
         params.put("os", null);

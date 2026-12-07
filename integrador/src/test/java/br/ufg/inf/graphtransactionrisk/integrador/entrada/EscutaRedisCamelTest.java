@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.FalhasParaTeste;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessados;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
@@ -103,7 +104,8 @@ class EscutaRedisCamelTest {
     @Test
     void rota_crud_entrada_existe_esta_iniciada_e_registra_o_canal_e_o_inicio_do_corpo_invalido() throws Exception {
         camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), mock(MapeadorIds.class), mock(EscritorNeo4j.class),
-                mock(RepositorioEventosProcessados.class)));
+                mock(RepositorioEventosProcessados.class), FalhasParaTeste.SEM_ATRASO,
+                new FalhasParaTeste().encaminhador()));
         camel.start();
 
         assertNotNull(camel.getRoute(RotaRoteamento.ID_ENTRADA));

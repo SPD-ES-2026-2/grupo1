@@ -21,6 +21,7 @@ import br.ufg.inf.graphtransactionrisk.common.evento.Canais;
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
 import br.ufg.inf.graphtransactionrisk.common.evento.JsonEventos;
 import br.ufg.inf.graphtransactionrisk.integrador.entrada.EscutaRedis;
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.FalhasParaTeste;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.EventosProcessadosException;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessados;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessadosEmMemoria;
@@ -64,7 +65,8 @@ class ReceptorIdempotenteTest {
     }
 
     private void subirCom(RepositorioEventosProcessados repo) throws Exception {
-        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, repo));
+        camel.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, repo,
+                FalhasParaTeste.SEM_ATRASO, new FalhasParaTeste().encaminhador()));
         camel.start();
         produtor = camel.createProducerTemplate();
         logVerificador = new CapturaLog(VerificadorDuplicata.class);
@@ -140,7 +142,7 @@ class ReceptorIdempotenteTest {
 
         Exchange falhou = enviar(PG, clienteCriado(eventId));
 
-        assertNull(falhou.getException(), "a onException trata e descarta");
+        assertNull(falhou.getException(), "a onException trata e envia para a DLQ");
         assertNull(resultado(falhou));
         assertTrue(processados.registrados().isEmpty(), "a exceção interrompe a rota antes do registrador");
         assertTrue(logRota.textos(Level.WARNING).get(0).contains("Neo4j fora do ar"));
@@ -233,7 +235,8 @@ class ReceptorIdempotenteTest {
         when(quebrado.registrar(any())).thenThrow(new EventosProcessadosException("PostgreSQL fora do ar"));
         CamelContext outro = new DefaultCamelContext();
         try (CapturaLog log = new CapturaLog(RotaRoteamento.class)) {
-            outro.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, quebrado));
+            outro.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, quebrado,
+                FalhasParaTeste.SEM_ATRASO, new FalhasParaTeste().encaminhador()));
             outro.start();
             Exchange troca = outro.createProducerTemplate().request(EscutaRedis.DESTINO, t -> {
                 t.getMessage().setBody(clienteCriado(UUID.randomUUID()));
@@ -260,7 +263,8 @@ class ReceptorIdempotenteTest {
         when(quebrado.jaProcessado(any())).thenThrow(new EventosProcessadosException("PostgreSQL fora do ar"));
         CamelContext outro = new DefaultCamelContext();
         try (CapturaLog log = new CapturaLog(RotaRoteamento.class)) {
-            outro.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, quebrado));
+            outro.addRoutes(new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, quebrado,
+                FalhasParaTeste.SEM_ATRASO, new FalhasParaTeste().encaminhador()));
             outro.start();
             outro.createProducerTemplate().request(EscutaRedis.DESTINO, t -> {
                 t.getMessage().setBody(clienteCriado(UUID.randomUUID()));
@@ -312,6 +316,7 @@ class ReceptorIdempotenteTest {
     void processadores_exigem_o_repositorio() {
         assertThrows(NullPointerException.class, () -> new VerificadorDuplicata(null));
         assertThrows(NullPointerException.class, () -> new RegistradorProcessado(null));
-        assertThrows(NullPointerException.class, () -> new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, null));
+        assertThrows(NullPointerException.class, () -> new RotaRoteamento(Tradutores.doDesktop(), ids, escritor, null,
+                FalhasParaTeste.SEM_ATRASO, new FalhasParaTeste().encaminhador()));
     }
 }
