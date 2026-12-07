@@ -102,6 +102,7 @@
             <!--
               Carga de demonstração: mvn -pl integrador exec:java@carga-demo
               Integrador (Redis -> Camel):  mvn -pl integrador exec:java@integrador
+              Simulador de latência:        mvn -pl integrador exec:java@simulador -Dexec.args="contas=10000"
             -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -124,6 +125,15 @@
                         </goals>
                         <configuration>
                             <mainClass>br.ufg.inf.graphtransactionrisk.integrador.IntegradorMain</mainClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>simulador</id>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>br.ufg.inf.graphtransactionrisk.integrador.simulador.SimuladorLatencia</mainClass>
                         </configuration>
                     </execution>
                 </executions>

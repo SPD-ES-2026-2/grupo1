@@ -17,6 +17,8 @@ A carga lê as conexões do ambiente ou do `.env` (`POSTGRES_*`, `NEO4J_*`, com 
 
 **Idempotente:** pode ser executada quantas vezes quiser. A cada execução ela apaga a carga anterior e recria tudo com datas relativas a "agora" (as janelas de 1 hora, 24 horas e 7 dias das regras e das consultas continuam encontrando os dados). Só são apagados os dados de demonstração, identificados por prefixo (documento `demo-`, conta `DEMO-`, fingerprint `demo-`); dados cadastrados à mão não são tocados.
 
+**Massa maior.** `GeradorMassa.gerar(semente, base, contasNormais, prefixo)` gera a mesma estrutura com mais contas normais e outro prefixo (documento `sim-`, conta `SIM-`, fingerprint `sim-`, e UUIDs diferentes). É o que o [simulador de latência](06-latencia.md) usa, carregando só no Neo4j, sem tocar nos dados de demonstração. Com os valores padrão (40 contas, prefixo `demo`), a saída é exatamente a descrita abaixo.
+
 ## O que é gerado
 
 Com a semente padrão (42): 60 clientes e contas, 55 dispositivos, 60 usos de dispositivo e 98 transações, todas já avaliadas (92 `APROVAR`, 5 `REVISAR`, 1 `BLOQUEAR`, com score e regras conforme [regras-risco.md](regras-risco.md)).
