@@ -17,6 +17,8 @@ A carga lê as conexões do ambiente ou do `.env` (`POSTGRES_*`, `NEO4J_*`, com 
 
 **Idempotente:** pode ser executada quantas vezes quiser. A cada execução ela apaga a carga anterior e recria tudo com datas relativas a "agora" (as janelas de 1 hora, 24 horas e 7 dias das regras e das consultas continuam encontrando os dados). Só são apagados os dados de demonstração, identificados por prefixo (documento `demo-`, conta `DEMO-`, fingerprint `demo-`); dados cadastrados à mão não são tocados.
 
+**Massa maior.** `GeradorMassa.gerar(semente, base, contasNormais, prefixo)` gera a mesma estrutura com mais contas normais e outro prefixo (documento `sim-`, conta `SIM-`, fingerprint `sim-`, e UUIDs diferentes). É o que o [simulador de latência](06-latencia.md) usa, carregando só no Neo4j, sem tocar nos dados de demonstração. Com os valores padrão (40 contas, prefixo `demo`), a saída é exatamente a descrita abaixo.
+
 ## O que é gerado
 
 Com a semente padrão (42): 60 clientes e contas, 55 dispositivos, 60 usos de dispositivo e 98 transações, todas já avaliadas (92 `APROVAR`, 5 `REVISAR`, 1 `BLOQUEAR`, com score e regras conforme [regras-risco.md](regras-risco.md)).
@@ -59,7 +61,7 @@ WHERE a.number LIKE 'DEMO-%'
 GROUP BY d.decision;   -- APROVAR 92, BLOQUEAR 1, REVISAR 5
 ```
 
-O `integracao.id_mapping` recebe 273 linhas (60 `Customer`, 60 `Account`, 55 `Device`, 98 `Transaction`). Rodar a carga de novo mantém exatamente essas contagens nos dois bancos (é o que o teste `CargaDemoIntegracaoTest` verifica: `CARGA_DEMO_IT=true mvn -pl integrador test -Dtest=CargaDemoIntegracaoTest`).
+O `integracao.id_mapping` recebe 273 linhas (60 `Customer`, 60 `Account`, 55 `Device`, 98 `Transaction`). Rodar a carga de novo mantém exatamente essas contagens nos dois bancos (é o que o teste `CargaDemoIntegracaoTest` verifica, com PostgreSQL e Neo4j em containers do Testcontainers: `mvn -pl integrador -am test -Dtest=CargaDemoIntegracaoTest -Dsurefire.failIfNoSpecifiedTests=false`, com o Docker rodando).
 
 ## Como funciona
 

@@ -31,6 +31,14 @@ public final class CargaDemo {
                 + "ciclo de 5 contas e conta-laranja (ver docs/gerador-de-massa.md).");
     }
 
+    /**
+     * Carrega a massa só no Neo4j, sem {@code pgId} (como nós criados fora do desktop). Usado pelo
+     * simulador de latência, que só consulta o grafo. Idempotente, como a carga completa.
+     */
+    public static void carregarSoNeo4j(ConfiguracaoMassa config, DadosMassa dados) {
+        CargaNeo4j.carregar(config, dados, Map.of());
+    }
+
     /** PostgreSQL primeiro (transação única); depois o Neo4j, com os IDs gerados pelo PostgreSQL. */
     public static void executar(ConfiguracaoMassa config, DadosMassa dados) throws SQLException {
         Map<String, Long> pgIds;

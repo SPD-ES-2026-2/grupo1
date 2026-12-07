@@ -2,6 +2,7 @@ package br.ufg.inf.graphtransactionrisk.integrador.massa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.ufg.inf.graphtransactionrisk.integrador.massa.DadosMassa.Conta;
@@ -10,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -229,5 +231,37 @@ class GeradorMassaTest {
             }
         }
         return false;
+    }
+
+    @Test
+    void parametros_padrao_sao_os_da_demonstracao() {
+        assertEquals(dados, GeradorMassa.gerar(GeradorMassa.SEMENTE_PADRAO, BASE,
+                GeradorMassa.CONTAS_NORMAIS, GeradorMassa.PREFIXO_DEMO));
+    }
+
+    @Test
+    void massa_maior_com_prefixo_proprio_nao_colide_com_a_demonstracao() {
+        DadosMassa sim = GeradorMassa.gerar(GeradorMassa.SEMENTE_PADRAO, BASE, 500, "sim");
+
+        assertEquals(500, sim.aneis().get(GeradorMassa.ANEL_NORMAIS).size());
+        // cada conta normal recebe no máximo 3 transferências: ~1,9 transferência por conta
+        assertTrue(sim.transacoes().size() > 1.5 * 500, "transações: " + sim.transacoes().size());
+        assertTrue(Collections.disjoint(dados.todosOsIds(), sim.todosOsIds()), "UUIDs em comum");
+        sim.clientes().forEach(c -> assertTrue(c.documento().startsWith("sim-") && c.documento().length() <= 18));
+        sim.contas().forEach(c -> assertTrue(c.numero().startsWith("SIM-") && c.numero().length() <= 20));
+        sim.dispositivos().forEach(d -> assertTrue(d.fingerprint().startsWith("sim-dev-")));
+        assertEquals(sim.clientes().size(), sim.clientes().stream().map(c -> c.documento()).distinct().count());
+        assertEquals(sim.dispositivos().size(),
+                sim.dispositivos().stream().map(d -> d.fingerprint()).distinct().count());
+    }
+
+    @Test
+    void rejeita_tamanho_ou_prefixo_invalidos() {
+        assertThrows(IllegalArgumentException.class,
+                () -> GeradorMassa.gerar(1, BASE, 9, "sim"));
+        for (String prefixo : new String[] {null, "", "SIM", "sim-1", "prefixolongo"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> GeradorMassa.gerar(1, BASE, 40, prefixo), String.valueOf(prefixo));
+        }
     }
 }

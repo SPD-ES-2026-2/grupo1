@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -26,12 +27,18 @@ import java.util.Set;
  * Os instantes são relativos ao {@code base} (normalmente "agora"), para que as janelas das regras
  * e das consultas de investigação (1 hora, 24 horas, 7 dias) encontrem os dados.
  *
+ * <p>O tamanho e o prefixo podem ser ajustados ({@link #gerar(long, Instant, int, String)}): o
+ * simulador de latência usa uma massa maior, com prefixo próprio, para não se misturar com a carga
+ * de demonstração. Com os valores padrão, a saída é exatamente a da demonstração.
+ *
  * <p>Pesos e limiares seguem docs/regras-risco.md.
  */
 public final class GeradorMassa {
 
     public static final long SEMENTE_PADRAO = 42L;
     public static final int CONTAS_NORMAIS = 40;
+    /** Prefixo dos dados de demonstração (documento {@code demo-}, conta {@code DEMO-}, fingerprint {@code demo-}). */
+    public static final String PREFIXO_DEMO = "demo";
 
     public static final String ANEL_NORMAIS = "normais";
     public static final String ANEL_DISPOSITIVO_COMPARTILHADO = "dispositivo-compartilhado";
@@ -67,13 +74,34 @@ public final class GeradorMassa {
     }
 
     public static DadosMassa gerar(long semente, Instant base) {
-        return new Construtor(semente, base).construir();
+        return gerar(semente, base, CONTAS_NORMAIS, PREFIXO_DEMO);
+    }
+
+    /**
+     * Gera a massa com {@code contasNormais} contas normais (além das contas dos cenários de fraude)
+     * e com o {@code prefixo} nos documentos, números de conta, fingerprints e chaves. Um prefixo
+     * diferente de {@link #PREFIXO_DEMO} gera também IDs canônicos diferentes, então as duas massas
+     * podem coexistir no mesmo banco.
+     *
+     * @param contasNormais pelo menos 10 (os cenários usam contas normais como destino)
+     * @param prefixo       de 1 a 8 letras minúsculas (cabe nas colunas de documento e de número de conta)
+     */
+    public static DadosMassa gerar(long semente, Instant base, int contasNormais, String prefixo) {
+        if (contasNormais < 10) {
+            throw new IllegalArgumentException("contasNormais deve ser pelo menos 10");
+        }
+        if (prefixo == null || !prefixo.matches("[a-z]{1,8}")) {
+            throw new IllegalArgumentException("prefixo deve ter de 1 a 8 letras minúsculas");
+        }
+        return new Construtor(semente, base, contasNormais, prefixo).construir();
     }
 
     private static final class Construtor {
 
         private final Random rnd;
         private final Instant base;
+        private final int contasNormais;
+        private final String prefixo;
         private final List<Cliente> clientes = new ArrayList<>();
         private final List<Conta> contas = new ArrayList<>();
         private final List<Dispositivo> dispositivos = new ArrayList<>();
@@ -87,15 +115,17 @@ public final class GeradorMassa {
         private int seqDispositivo = 1;
         private int seqTransacao = 1;
 
-        Construtor(long semente, Instant base) {
+        Construtor(long semente, Instant base, int contasNormais, String prefixo) {
             this.rnd = new Random(semente);
             this.base = base;
+            this.contasNormais = contasNormais;
+            this.prefixo = prefixo;
             REGRAS.forEach(r -> pesos.put(r.codigo(), r.peso()));
         }
 
         DadosMassa construir() {
             List<String> normais = new ArrayList<>();
-            for (int i = 0; i < CONTAS_NORMAIS; i++) {
+            for (int i = 0; i < contasNormais; i++) {
                 normais.add(novaConta(null, null));
             }
             origensNaConta = new int[normais.size()];
@@ -131,7 +161,7 @@ public final class GeradorMassa {
 
         /** Quatro contas usam o mesmo dispositivo. */
         private void dispositivoCompartilhado(List<String> normais) {
-            String dispositivo = novoDispositivo("demo-dev-compartilhado-01", base.minus(Duration.ofDays(5)));
+            String dispositivo = novoDispositivo(prefixo + "-dev-compartilhado-01", base.minus(Duration.ofDays(5)));
             List<String> grupo = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 grupo.add(novaConta(dispositivo, base.minus(Duration.ofDays(4))));
@@ -182,7 +212,7 @@ public final class GeradorMassa {
          * A conta-laranja, a conta final e uma das origens compartilham um dispositivo.
          */
         private void contaLaranja() {
-            String dispositivo = novoDispositivo("demo-dev-compartilhado-02", base.minus(Duration.ofDays(5)));
+            String dispositivo = novoDispositivo(prefixo + "-dev-compartilhado-02", base.minus(Duration.ofDays(5)));
             Instant primeiroUsoRecente = base.minus(Duration.ofHours(30));
             String mula = novaConta(dispositivo, primeiroUsoRecente);
             String finalConta = novaConta(dispositivo, primeiroUsoRecente);
@@ -213,6 +243,11 @@ public final class GeradorMassa {
             aneis.put(ANEL_CONTA_LARANJA, List.copyOf(grupo));
         }
 
+        /** Chave estável; a demonstração mantém as chaves de sempre (e, portanto, os mesmos UUIDs). */
+        private String chave(String local) {
+            return PREFIXO_DEMO.equals(prefixo) ? local : prefixo + ":" + local;
+        }
+
         private List<String> novasContas(int quantidade) {
             List<String> lista = new ArrayList<>();
             for (int i = 0; i < quantidade; i++) {
@@ -224,22 +259,22 @@ public final class GeradorMassa {
         /** Cria cliente + conta e vincula a um dispositivo (próprio, se {@code compartilhado} for nulo). */
         private String novaConta(String compartilhado, Instant primeiroUsoCompartilhado) {
             int n = seqCliente++;
-            String clienteChave = String.format("cliente:%03d", n);
-            String contaChave = String.format("conta:%03d", n);
+            String clienteChave = chave(String.format("cliente:%03d", n));
+            String contaChave = chave(String.format("conta:%03d", n));
             String[] cidade = CIDADES[rnd.nextInt(CIDADES.length)];
 
-            clientes.add(new Cliente(clienteChave, nomeCompleto(), String.format("demo-%04d", n),
+            clientes.add(new Cliente(clienteChave, nomeCompleto(), String.format("%s-%04d", prefixo, n),
                     base.minus(Duration.ofDays(90 + rnd.nextInt(300))),
                     RUAS[rnd.nextInt(RUAS.length)], String.valueOf(1 + rnd.nextInt(2000)),
                     cidade[0], cidade[1], String.format("%05d-%03d", 70000 + rnd.nextInt(5000), rnd.nextInt(1000))));
-            contas.add(new Conta(contaChave, clienteChave, String.format("DEMO-%04d", n), "ATIVA",
+            contas.add(new Conta(contaChave, clienteChave, String.format("%s-%04d", prefixo.toUpperCase(Locale.ROOT), n), "ATIVA",
                     base.minus(Duration.ofDays(30 + rnd.nextInt(60)))));
 
             String dispositivo;
             Instant primeiroUso;
             if (compartilhado == null) {
                 primeiroUso = base.minus(Duration.ofDays(10 + rnd.nextInt(40)));
-                dispositivo = novoDispositivo(String.format("demo-dev-%03d", seqDispositivo++), primeiroUso);
+                dispositivo = novoDispositivo(String.format("%s-dev-%03d", prefixo, seqDispositivo++), primeiroUso);
             } else {
                 dispositivo = compartilhado;
                 primeiroUso = primeiroUsoCompartilhado;
@@ -279,7 +314,7 @@ public final class GeradorMassa {
         private void tx(String origem, String destino, String valor, Duration atras, String... regras) {
             int score = Math.min(SCORE_MAXIMO, java.util.Arrays.stream(regras).mapToInt(pesos::get).sum());
             String decisao = score >= LIMITE_BLOQUEAR ? "BLOQUEAR" : score >= LIMITE_REVISAR ? "REVISAR" : "APROVAR";
-            transacoes.add(new Transacao(String.format("transacao:%04d", seqTransacao++), origem, destino,
+            transacoes.add(new Transacao(chave(String.format("transacao:%04d", seqTransacao++)), origem, destino,
                     dispositivoDe.get(origem), new BigDecimal(valor), base.minus(atras),
                     CANAIS[rnd.nextInt(CANAIS.length)], List.of(regras), score, decisao));
         }

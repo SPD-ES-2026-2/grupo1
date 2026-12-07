@@ -1,5 +1,7 @@
 package br.ufg.inf.graphtransactionrisk.api.controlador;
 
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -7,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +18,7 @@ import br.ufg.inf.graphtransactionrisk.riskengine.AvaliacaoRisco;
 import br.ufg.inf.graphtransactionrisk.riskengine.Decisao;
 import br.ufg.inf.graphtransactionrisk.riskengine.MotorRisco;
 import br.ufg.inf.graphtransactionrisk.riskengine.Transacao;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,9 +53,17 @@ class AvaliacaoControladorTest {
                 .andExpect(jsonPath("$.score").value(55))
                 .andExpect(jsonPath("$.decisao").value("REVISAR"))
                 .andExpect(jsonPath("$.regras[0]").value("VALOR_ALTO"))
-                .andExpect(jsonPath("$.completa").value(true));
+                .andExpect(jsonPath("$.completa").value(true))
+                .andExpect(header().string("Server-Timing",
+                        matchesPattern("motor;dur=\\d+\\.\\d{3}, gravacao;dur=\\d+\\.\\d{3}")));
 
         verify(transacoes).gravarDecisao(eq("tx-1"), eq(55), eq("REVISAR"));
+    }
+
+    @Test
+    void serverTimingEmMilissegundosComTresCasas() {
+        assertEquals("motor;dur=12.346, gravacao;dur=0.500",
+                AvaliacaoControlador.serverTiming(Duration.ofNanos(12_345_678), Duration.ofNanos(500_000)));
     }
 
     @Test

@@ -55,3 +55,17 @@ flowchart LR
 - **common**: contratos de evento (`CrudOperation`, canais) e o publicador Redis usados pelos demais módulos.
 
 Os diagramas de sequência detalhados estão em [`docs/diagramas`](docs/diagramas).
+
+## Testes
+
+```bash
+mvn verify
+```
+
+Os testes de integração sobem PostgreSQL (`postgres:17-alpine`), Neo4j (`neo4j:5.26-community`) e Redis (`redis:7-alpine`) em containers com o Testcontainers, então só precisam do Docker rodando, sem `docker compose` nem `.env`. Sem Docker, esses testes aparecem como pulados e os demais rodam normalmente. No CI (GitHub Actions) o Docker está disponível e todos rodam.
+
+Os containers do PostgreSQL recebem o esquema de negócio de [`db/schema-negocio.sql`](db/schema-negocio.sql), gerado a partir das entidades JPA do desktop. O `EsquemaSqlTest` falha se o arquivo e as entidades divergirem; depois de mudar uma entidade, regenere com:
+
+```bash
+mvn -pl backoffice-desktop -am test -Dtest=EsquemaSqlTest -Dsurefire.failIfNoSpecifiedTests=false -Desquema.atualizar=true
+```
