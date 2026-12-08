@@ -282,4 +282,11 @@ class EscutaRedisTest {
         String longo = "x".repeat(500);
         assertEquals("x".repeat(EscutaRedis.LIMITE_LOG) + "...", EscutaRedis.inicio(longo));
     }
+
+    @Test
+    void recusa_assinar_o_canal_da_dlq_para_nao_criar_laco() {
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> new EscutaRedis(cliente, produtor, URI, List.of(PG, "spd.dlq")));
+        assertTrue(erro.getMessage().contains("spd.dlq"), erro.getMessage());
+    }
 }

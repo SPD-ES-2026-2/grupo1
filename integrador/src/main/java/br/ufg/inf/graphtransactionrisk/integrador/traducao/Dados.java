@@ -1,12 +1,17 @@
 package br.ufg.inf.graphtransactionrisk.integrador.traducao;
 
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
+import br.ufg.inf.graphtransactionrisk.integrador.canonico.Address;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
+import java.util.UUID;
 
-/** Leitura validada dos campos de {@code payload.data} (formato do desktop, docs/esquema-eventos.md). */
+/**
+ * Leitura validada dos campos de {@code payload.data} (docs/esquema-eventos.md): formato do desktop
+ * (IDs {@code Long}) e da API (IDs UUID em texto). Os demais campos têm os mesmos nomes e formatos.
+ */
 final class Dados {
 
     private Dados() {
@@ -16,6 +21,21 @@ final class Dados {
         if (evento.source() != CrudOperation.Source.DESKTOP) {
             throw new DadoInvalidoException("source deveria ser desktop, veio " + evento.source());
         }
+    }
+
+    static void exigirApi(CrudOperation evento) {
+        if (evento.source() != CrudOperation.Source.API) {
+            throw new DadoInvalidoException("source deveria ser api, veio " + evento.source());
+        }
+    }
+
+    /** {@code payload.canonicalId} dos eventos da API, como UUID. */
+    static UUID canonicalIdDoPayload(CrudOperation evento) {
+        String texto = evento.payload().canonicalId();
+        if (texto == null || texto.isBlank()) {
+            throw new DadoInvalidoException("payload.canonicalId ausente");
+        }
+        return converterUuid("payload.canonicalId", texto);
     }
 
     static long pgIdDoPayload(CrudOperation evento) {
@@ -92,6 +112,53 @@ final class Dados {
             throw new DadoInvalidoException("ID inválido em " + campo + ": " + valor);
         }
         return id;
+    }
+
+    static UUID uuid(Map<String, Object> dados, String campo) {
+        UUID valor = uuidOpcional(dados, campo);
+        if (valor == null) {
+            throw ausente(campo);
+        }
+        return valor;
+    }
+
+    static UUID uuidOpcional(Map<String, Object> dados, String campo) {
+        String texto = textoOpcional(dados, campo);
+        return texto == null ? null : converterUuid(campo, texto);
+    }
+
+    private static UUID converterUuid(String campo, String texto) {
+        try {
+            return UUID.fromString(texto.strip());
+        } catch (IllegalArgumentException e) {
+            throw new DadoInvalidoException("UUID inválido em " + campo + ": " + texto, e);
+        }
+    }
+
+    /**
+     * O objeto {@code address} ({@code street}, {@code number}, {@code city}, {@code state},
+     * {@code zipCode}, todos obrigatórios), ou {@code null} se o campo não veio.
+     */
+    static Address enderecoOpcional(Map<String, Object> dados, String campo) {
+        Object valor = dados.get(campo);
+        if (valor == null) {
+            return null;
+        }
+        if (!(valor instanceof Map<?, ?> mapa)) {
+            throw new DadoInvalidoException(campo + " deveria ser um objeto, veio: " + valor);
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> endereco = (Map<String, Object>) mapa;
+        return new Address(texto(endereco, campo, "street"), texto(endereco, campo, "number"),
+                texto(endereco, campo, "city"), texto(endereco, campo, "state"), texto(endereco, campo, "zipCode"));
+    }
+
+    private static String texto(Map<String, Object> objeto, String pai, String campo) {
+        String valor = textoOpcional(objeto, campo);
+        if (valor == null) {
+            throw ausente(pai + "." + campo);
+        }
+        return valor;
     }
 
     static BigDecimal decimal(Map<String, Object> dados, String campo) {

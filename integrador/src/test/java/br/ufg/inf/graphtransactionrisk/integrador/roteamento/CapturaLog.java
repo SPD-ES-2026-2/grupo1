@@ -9,16 +9,16 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 /** Captura o que uma classe registra via System.Logger (que, sem outro provedor, vai para o JUL). */
-final class CapturaLog extends Handler implements AutoCloseable {
+public final class CapturaLog extends Handler implements AutoCloseable {
 
-    record Registro(Level nivel, String texto) {
+    public record Registro(Level nivel, String texto) {
     }
 
     private final Logger logger;
     private final Level nivelAnterior;
-    final List<Registro> registros = new CopyOnWriteArrayList<>();
+    public final List<Registro> registros = new CopyOnWriteArrayList<>();
 
-    CapturaLog(Class<?> classe) {
+    public CapturaLog(Class<?> classe) {
         logger = Logger.getLogger(classe.getName());
         nivelAnterior = logger.getLevel();
         logger.setLevel(Level.ALL);
@@ -31,7 +31,7 @@ final class CapturaLog extends Handler implements AutoCloseable {
         registros.add(new Registro(r.getLevel(), texto));
     }
 
-    List<String> textos(Level nivel) {
+    public List<String> textos(Level nivel) {
         return registros.stream().filter(r -> r.nivel().equals(nivel)).map(Registro::texto).toList();
     }
 

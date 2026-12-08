@@ -7,11 +7,11 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 
 /**
- * Entrada do receptor idempotente: primeiro passo de {@value RotaRoteamento#ID_PG_PARA_NEO}, depois
- * da validação do envelope e antes da tradução. Se o {@code eventId} já está em
+ * Entrada do receptor idempotente: primeiro passo de {@value RotaRoteamento#ID_PG_PARA_NEO} e de
+ * {@value RotaRoteamento#ID_NEO_PARA_PG}, depois da validação do envelope e antes da tradução. Se o {@code eventId} já está em
  * {@code processed_event}, registra (INFO), põe {@value AplicadorEscrita#HEADER_RESULTADO} =
  * {@value #DUPLICADO} e encerra a troca com {@link Exchange#setRouteStop(boolean)}: nada é traduzido
- * nem gravado no Neo4j, e a {@code onException} não é acionada.
+ * nem gravado no destino, e a {@code onException} não é acionada.
  *
  * <p>O registro do evento é feito no fim da rota pelo {@link RegistradorProcessado}.
  */
