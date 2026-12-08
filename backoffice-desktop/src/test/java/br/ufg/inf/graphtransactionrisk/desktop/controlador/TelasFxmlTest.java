@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import br.ufg.inf.graphtransactionrisk.desktop.investigacao.ClienteInvestigacao;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 import java.util.List;
@@ -38,10 +39,10 @@ class TelasFxmlTest {
                 FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/principal.fxml"));
                 TabPane abas = loader.load();
                 PrincipalControlador principal = loader.getController();
-                principal.inicializar(fabrica, evento -> { });
+                principal.inicializar(fabrica, evento -> { }, new ClienteInvestigacao("http://127.0.0.1:9"));
                 colunas.complete(abas.getTabs().stream()
                         .map(aba -> ((javafx.scene.layout.BorderPane) aba.getContent()).getCenter())
-                        .map(centro -> ((TableView<?>) centro).getColumns().size())
+                        .map(centro -> centro instanceof TableView<?> tabela ? tabela.getColumns().size() : 0)
                         .toList());
             } catch (Throwable e) {
                 colunas.completeExceptionally(e);
@@ -49,7 +50,7 @@ class TelasFxmlTest {
         });
         List<Integer> resultado = colunas.get(30, TimeUnit.SECONDS);
         assertNotNull(resultado);
-        assertEquals(List.of(4, 4, 3, 5), resultado);
+        assertEquals(List.of(4, 4, 3, 5, 0), resultado);
         fabrica.close();
     }
 }

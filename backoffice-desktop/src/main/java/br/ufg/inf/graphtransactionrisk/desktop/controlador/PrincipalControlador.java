@@ -1,5 +1,6 @@
 package br.ufg.inf.graphtransactionrisk.desktop.controlador;
 
+import br.ufg.inf.graphtransactionrisk.desktop.investigacao.ClienteInvestigacao;
 import br.ufg.inf.graphtransactionrisk.desktop.modelo.Cliente;
 import br.ufg.inf.graphtransactionrisk.desktop.modelo.Conta;
 import br.ufg.inf.graphtransactionrisk.desktop.modelo.Dispositivo;
@@ -20,12 +21,15 @@ public class PrincipalControlador {
     @FXML private Tab contasAba;
     @FXML private Tab dispositivosAba;
     @FXML private Tab transacoesAba;
+    @FXML private Tab investigacaoAba;
     @FXML private ClienteControlador clientesController;
     @FXML private ContaControlador contasController;
     @FXML private DispositivoControlador dispositivosController;
     @FXML private TransacaoControlador transacoesController;
+    @FXML private InvestigacaoControlador investigacaoController;
 
-    public void inicializar(EntityManagerFactory fabrica, PublicadorEventos publicador) {
+    public void inicializar(EntityManagerFactory fabrica, PublicadorEventos publicador,
+                           ClienteInvestigacao investigacao) {
         var clientes = new RepositorioGenerico<Cliente, Long>(fabrica, Cliente.class,
                 ConversoresEvento.CLIENTE, publicador);
         var contas = new RepositorioGenerico<Conta, Long>(fabrica, Conta.class,
@@ -40,6 +44,8 @@ public class PrincipalControlador {
         dispositivosController.inicializar(dispositivos);
         transacoesController.inicializar(transacoes, new TransacaoServico(fabrica, publicador), contas, dispositivos);
 
+        investigacaoController.inicializar(investigacao);
+
         abas.getSelectionModel().selectedItemProperty().addListener((obs, antiga, nova) -> recarregar(nova));
         recarregar(abas.getSelectionModel().getSelectedItem());
     }
@@ -53,6 +59,8 @@ public class PrincipalControlador {
             dispositivosController.recarregar();
         } else if (aba == transacoesAba) {
             transacoesController.recarregar();
+        } else if (aba == investigacaoAba) {
+            investigacaoController.buscar();
         }
     }
 }
