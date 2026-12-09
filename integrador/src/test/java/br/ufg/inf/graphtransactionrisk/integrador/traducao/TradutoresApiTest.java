@@ -316,10 +316,12 @@ class TradutoresApiTest {
     }
 
     @Test
-    void tradutores_da_api_cobrem_as_cinco_entidades_sem_risk_decision() {
+    void tradutores_da_api_cobrem_as_cinco_entidades_e_a_decisao_de_risco() {
         Set<String> entidades = new HashSet<>();
         Tradutores.daApi().forEach(t -> entidades.add(t.entityType()));
-        assertEquals(Set.of("Customer", "Account", "Device", "AccountDevice", "Transaction"), entidades);
+        assertEquals(Set.of("Customer", "Account", "Device", "AccountDevice", "Transaction", "RiskDecision"),
+                entidades);
+        assertEquals(6, Tradutores.daApi().size(), "um tradutor por entityType");
         assertEquals(Set.of("customer.created", "customer.updated", "customer.deleted"),
                 new TradutorApiCustomer().eventTypes());
         assertEquals(Set.of("device.created", "device.updated", "device.deleted"), new TradutorApiDevice().eventTypes());

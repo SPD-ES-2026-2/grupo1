@@ -51,6 +51,22 @@ class DadosTest {
     }
 
     @Test
+    void inteiros_aceitam_tipos_inteiros_double_sem_fracao_e_texto() {
+        assertEquals(70, Dados.inteiro(Map.of("s", 70), "s"));
+        assertEquals(70, Dados.inteiro(Map.of("s", (short) 70), "s"));
+        assertEquals(70, Dados.inteiro(Map.of("s", (byte) 70), "s"));
+        assertEquals(70, Dados.inteiro(Map.of("s", 70L), "s"));
+        assertEquals(70, Dados.inteiro(Map.of("s", 70.0), "s"));
+        assertEquals(-3, Dados.inteiro(Map.of("s", " -3 "), "s"));
+        assertThrows(DadoInvalidoException.class, () -> Dados.inteiro(Map.of("s", 70.5), "s"));
+        assertThrows(DadoInvalidoException.class, () -> Dados.inteiro(Map.of("s", 1e12), "s"));
+        assertThrows(DadoInvalidoException.class, () -> Dados.inteiro(Map.of("s", -1e12), "s"));
+        assertThrows(DadoInvalidoException.class, () -> Dados.inteiro(Map.of("s", "7.5"), "s"));
+        DadoInvalidoException ausente = assertThrows(DadoInvalidoException.class, () -> Dados.inteiro(Map.of(), "s"));
+        assertTrue(ausente.getMessage().contains("campo obrigatório ausente"), ausente.getMessage());
+    }
+
+    @Test
     void decimal_exato() {
         assertEquals(new BigDecimal("1500.00"), Dados.decimal(Map.of("v", "1500.00"), "v"));
         assertEquals(new BigDecimal("12.5"), Dados.decimal(Map.of("v", 12.5), "v"));
