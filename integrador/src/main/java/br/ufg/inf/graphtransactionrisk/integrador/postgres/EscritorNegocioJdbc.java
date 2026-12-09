@@ -14,10 +14,13 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -44,6 +47,15 @@ import java.util.function.Supplier;
  *   <li>{@code AccountDevice}: sem {@code id_mapping}; {@code linked} faz upsert por
  *       ({@code account_id}, {@code device_id}) e {@code unlinked} remove a linha. A ordem desses
  *       eventos não é controlada.</li>
+ *   <li>{@code RiskDecision} ({@code transaction.decided}): sem {@code id_mapping} próprio; o
+ *       {@code transaction_id} é o {@code pg_id} da transação ({@code canonicalId}), resolvido como
+ *       chave estrangeira (transação não mapeada lança {@link EntidadeNaoSincronizadaException}).
+ *       Upsert em {@code risk_decision} por {@code transaction_id}, só se {@code evaluated_at} for
+ *       mais recente que o gravado (senão {@code OBSOLETO}); depois os códigos de regra são
+ *       procurados em {@code risk_rule.code} numa única consulta e as ligações em
+ *       {@code risk_decision_rule} são apagadas e regravadas. {@code TEMPO_ESGOTADO} é ignorado na
+ *       ligação; qualquer outro código fora do catálogo lança {@link RegraDesconhecidaException}.
+ *       {@code last_occurred_at} da transação não é lido nem alterado.</li>
  * </ul>
  *
  * <p><b>Transação e erros.</b> Cada {@link #aplicar} roda numa transação ({@code autoCommit} falso só
@@ -72,6 +84,14 @@ public final class EscritorNegocioJdbc implements EscritorNegocio, AutoCloseable
             + "VALUES (?, ?, ?, ?) ON CONFLICT (account_id, device_id) "
             + "DO UPDATE SET first_seen = EXCLUDED.first_seen, last_seen = EXCLUDED.last_seen";
     static final String DESVINCULAR = "DELETE FROM account_device WHERE account_id = ? AND device_id = ?";
+    /** Upsert da decisão; não altera nada (0 linhas) se a gravada não for mais antiga. */
+    static final String GRAVAR_DECISAO = "INSERT INTO risk_decision (transaction_id, score, decision, evaluated_at) "
+            + "VALUES (?, ?, ?, ?) ON CONFLICT (transaction_id) DO UPDATE SET score = EXCLUDED.score, "
+            + "decision = EXCLUDED.decision, evaluated_at = EXCLUDED.evaluated_at "
+            + "WHERE risk_decision.evaluated_at < EXCLUDED.evaluated_at";
+    static final String BUSCAR_REGRAS = "SELECT code, id FROM risk_rule WHERE code = ANY (?)";
+    static final String DESLIGAR_REGRAS = "DELETE FROM risk_decision_rule WHERE transaction_id = ?";
+    static final String LIGAR_REGRA = "INSERT INTO risk_decision_rule (transaction_id, rule_id) VALUES (?, ?)";
 
     /** Tabela de cada entidade com ID próprio (nomes fixos: o SQL é montado a partir deles). */
     static final Map<String, String> TABELAS = Map.of(
@@ -133,8 +153,11 @@ public final class EscritorNegocioJdbc implements EscritorNegocio, AutoCloseable
         boolean descartarAoFim = false;
         try {
             c.setAutoCommit(false);
-            Resultado resultado = EscritaNegocio.ACCOUNT_DEVICE.equals(escrita.entityType())
-                    ? aplicarVinculo(c, escrita) : aplicarEntidade(c, escrita);
+            Resultado resultado = switch (escrita.entityType()) {
+                case EscritaNegocio.ACCOUNT_DEVICE -> aplicarVinculo(c, escrita);
+                case EscritaNegocio.RISK_DECISION -> aplicarDecisao(c, escrita);
+                default -> aplicarEntidade(c, escrita);
+            };
             if (resultado.resultado() == ResultadoAplicacao.APLICADO) {
                 c.commit();
             } else {
@@ -219,6 +242,74 @@ public final class EscritorNegocioJdbc implements EscritorNegocio, AutoCloseable
             }
         }
         return new Resultado(ResultadoAplicacao.APLICADO, null);
+    }
+
+    /**
+     * Decisão de risco: upsert ordenado por {@code evaluated_at} e regravação das regras. O
+     * {@code pgId} do resultado é sempre {@code null}: a decisão não tem linha própria em
+     * {@code id_mapping} nem nó no Neo4j.
+     */
+    private Resultado aplicarDecisao(Connection c, EscritaNegocio e) throws SQLException {
+        if (e.acao() != Acao.INSERIR) {
+            throw new IllegalArgumentException("RiskDecision só aceita INSERIR (upsert): " + e.acao());
+        }
+        long transacao = resolverPai(c, e, "transaction_id");
+        try (PreparedStatement ps = c.prepareStatement(GRAVAR_DECISAO)) {
+            ps.setLong(1, transacao);
+            definir(ps, 2, e.campos().get("score"));
+            definir(ps, 3, e.campos().get("decision"));
+            definir(ps, 4, e.campos().get("evaluated_at"));
+            if (ps.executeUpdate() == 0) {
+                LOG.log(System.Logger.Level.INFO, "Decisão de risco da Transaction {0} (evaluatedAt={1}) não é mais "
+                        + "recente que a gravada; descartada", e.canonicalId(), e.campos().get("evaluated_at"));
+                return new Resultado(ResultadoAplicacao.OBSOLETO, null);
+            }
+        }
+        List<Long> regras = resolverRegras(c, e);
+        try (PreparedStatement ps = c.prepareStatement(DESLIGAR_REGRAS)) {
+            ps.setLong(1, transacao);
+            ps.executeUpdate();
+        }
+        if (!regras.isEmpty()) {
+            try (PreparedStatement ps = c.prepareStatement(LIGAR_REGRA)) {
+                for (long regra : regras) {
+                    ps.setLong(1, transacao);
+                    ps.setLong(2, regra);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+        }
+        return new Resultado(ResultadoAplicacao.APLICADO, null);
+    }
+
+    /**
+     * {@code id} de cada código em {@code risk_rule} (uma consulta só), sem repetidos e sem
+     * {@code TEMPO_ESGOTADO}; código fora do catálogo lança {@link RegraDesconhecidaException}.
+     */
+    private static List<Long> resolverRegras(Connection c, EscritaNegocio e) throws SQLException {
+        Set<String> codigos = new LinkedHashSet<>(e.regras());
+        if (codigos.remove(EscritaNegocio.REGRA_TEMPO_ESGOTADO)) {
+            LOG.log(System.Logger.Level.DEBUG, "Transaction {0}: {1} não é regra do catálogo; ignorado na ligação "
+                    + "com risk_rule", e.canonicalId(), EscritaNegocio.REGRA_TEMPO_ESGOTADO);
+        }
+        if (codigos.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Long> ids = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(BUSCAR_REGRAS)) {
+            ps.setArray(1, c.createArrayOf("varchar", codigos.toArray()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.put(rs.getString(1), rs.getLong(2));
+                }
+            }
+        }
+        List<String> faltantes = codigos.stream().filter(codigo -> !ids.containsKey(codigo)).toList();
+        if (!faltantes.isEmpty()) {
+            throw new RegraDesconhecidaException(e.canonicalId(), faltantes);
+        }
+        return codigos.stream().map(ids::get).toList();
     }
 
     /** INSERT da linha (e do endereço, no cliente) e do mapeamento; devolve o {@code pg_id} gerado. */
