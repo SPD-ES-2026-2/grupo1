@@ -9,6 +9,7 @@ import java.util.UUID;
 /** {@code device.created/updated/deleted} da API → linha de {@code device} ({@code os} opcional). */
 public final class TradutorApiDevice extends TradutorApiEntidade<Device> {
 
+    /** Aceita {@code device.created}, {@code device.updated} e {@code device.deleted}. */
     public TradutorApiDevice() {
         super("Device", "device.created", "device.updated", "device.deleted");
     }

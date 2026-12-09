@@ -21,19 +21,44 @@ import java.util.Set;
  */
 public interface TradutorApi<T> {
 
-    /** {@code entityType} do envelope tratado por este tradutor (ex.: {@code Customer}). */
+    /**
+     * {@code entityType} do envelope tratado por este tradutor (ex.: {@code Customer}).
+     *
+     * @return o nome canônico da entidade
+     */
     String entityType();
 
-    /** {@code eventType} aceitos (ex.: {@code customer.created}). */
+    /**
+     * {@code eventType} aceitos (ex.: {@code customer.created}).
+     *
+     * @return os tipos de evento; a rota trata os demais como evento inválido
+     */
     Set<String> eventTypes();
 
-    /** Passo 1: evento da API → entidade canônica e ação. */
+    /**
+     * Passo 1: evento da API → entidade canônica e ação.
+     *
+     * @param evento evento com {@code source} {@code api}
+     * @return a entidade canônica, a ação e o {@code occurredAt}
+     * @throws DadoInvalidoException se o evento não for da API, não for deste tradutor ou tiver
+     *                               campo ausente ou inválido
+     */
     TraducaoApi<T> paraCanonico(CrudOperation evento);
 
-    /** Passo 2: entidade canônica → escrita no esquema de negócio. */
+    /**
+     * Passo 2: entidade canônica → escrita no esquema de negócio.
+     *
+     * @param traducao resultado do passo 1
+     * @return a escrita, com as chaves estrangeiras ainda em UUID
+     */
     EscritaNegocio paraPostgres(TraducaoApi<T> traducao);
 
-    /** Os dois passos de uma vez. */
+    /**
+     * Os dois passos de uma vez.
+     *
+     * @param evento evento com {@code source} {@code api}
+     * @return a escrita no esquema de negócio
+     */
     default EscritaNegocio traduzir(CrudOperation evento) {
         return paraPostgres(paraCanonico(evento));
     }

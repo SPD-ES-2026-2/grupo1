@@ -37,7 +37,7 @@ import org.apache.camel.model.ChoiceDefinition;
  *       {@link CompletadorPgId} ({@code pgId} no nó do Neo4j) → {@link RegistradorProcessado}.</li>
  * </ul>
  * Nas duas rotas, {@code entityType} sem tradutor (por exemplo {@code RiskDecision}, cuja
- * sincronização é a issue #38) é evento inválido.
+ * sincronização ainda está pendente, issue #87) é evento inválido.
  *
  * <p>Idempotência (issue #39): o {@code eventId} é consultado em {@code processed_event} logo no
  * início de {@value #ID_PG_PARA_NEO} e de {@value #ID_NEO_PARA_PG}; se já estiver lá, a troca termina
@@ -71,10 +71,15 @@ import org.apache.camel.model.ChoiceDefinition;
  */
 public class RotaRoteamento extends RouteBuilder {
 
+    /** Id da rota de entrada: validação do envelope e roteamento pelo canal. */
     public static final String ID_ENTRADA = "crud-entrada";
+    /** Id da rota desktop → Neo4j ({@code spd.pg.events}). */
     public static final String ID_PG_PARA_NEO = "pg-para-neo";
+    /** Endpoint da rota {@value #ID_PG_PARA_NEO}. */
     public static final String DESTINO_PG = "direct:pg-para-neo";
+    /** Id da rota API → PostgreSQL ({@code spd.neo.events}). */
     public static final String ID_NEO_PARA_PG = "neo-para-pg";
+    /** Endpoint da rota {@value #ID_NEO_PARA_PG}. */
     public static final String DESTINO_NEO = "direct:neo-para-pg";
 
     private static final System.Logger LOG = System.getLogger(RotaRoteamento.class.getName());
@@ -90,9 +95,17 @@ public class RotaRoteamento extends RouteBuilder {
     /**
      * O que a rota {@value #ID_NEO_PARA_PG} usa: os tradutores da API (um por {@code entityType}) e o
      * escritor do esquema de negócio do PostgreSQL.
+     *
+     * @param tradutores tradutores da API, no máximo um por {@code entityType}
+     * @param escritor   escritor do esquema de negócio
      */
     public record DependenciasApi(List<TradutorApi<?>> tradutores, EscritorNegocio escritor) {
 
+        /**
+         * Copia a lista de tradutores.
+         *
+         * @throws IllegalArgumentException se dois tradutores tratarem o mesmo {@code entityType}
+         */
         public DependenciasApi {
             tradutores = List.copyOf(tradutores);
             Objects.requireNonNull(escritor, "escritor");
@@ -104,7 +117,11 @@ public class RotaRoteamento extends RouteBuilder {
             }
         }
 
-        /** Sem tradutores: todo evento de {@code spd.neo.events} é inválido. Para testes do outro sentido. */
+        /**
+         * Sem tradutores: todo evento de {@code spd.neo.events} é inválido. Para testes do outro sentido.
+         *
+         * @return dependências sem tradutores, com um escritor que sempre falha
+         */
         public static DependenciasApi nenhuma() {
             return new DependenciasApi(List.of(), escrita -> {
                 throw new IllegalStateException("Sem escritor de negócio");
@@ -115,6 +132,13 @@ public class RotaRoteamento extends RouteBuilder {
     /**
      * Só o sentido desktop → Neo4j: {@code spd.neo.events} sem tradutores ({@link DependenciasApi#nenhuma()}).
      * Mantido para os testes desse sentido.
+     *
+     * @param tradutores  tradutores do desktop, um por {@code entityType}
+     * @param ids         mapeamento {@code pgId} → UUID e controle de ordem
+     * @param escritor    escritor do Neo4j
+     * @param processados eventos já tratados (receptor idempotente)
+     * @param falhas      parâmetros do retry
+     * @param dlq         destino dos eventos que falharam
      */
     public RotaRoteamento(List<Tradutor<?>> tradutores, MapeadorIds ids, EscritorNeo4j escritor,
                           RepositorioEventosProcessados processados, ConfiguracaoFalhas falhas,
@@ -123,11 +147,18 @@ public class RotaRoteamento extends RouteBuilder {
     }
 
     /**
-     * @param tradutores tradutores do desktop, um por {@code entityType}
-     * @param escritor   Neo4j: escritas do desktop e {@code pgId} dos nós criados pela API
-     * @param falhas     parâmetros do retry ({@link ConfiguracaoFalhas#PADRAO} em produção)
-     * @param dlq        destino dos eventos que falharam
-     * @param api        tradutores da API e escritor do PostgreSQL ({@value #ID_NEO_PARA_PG})
+     * Monta as rotas dos dois sentidos. As rotas só são criadas quando o Camel chama
+     * {@link #configure()}.
+     *
+     * @param tradutores  tradutores do desktop, um por {@code entityType}
+     * @param ids         mapeamento {@code pgId} → UUID e controle de ordem
+     * @param escritor    Neo4j: escritas do desktop e {@code pgId} dos nós criados pela API
+     * @param processados eventos já tratados (receptor idempotente)
+     * @param falhas      parâmetros do retry (lidos de {@link ConfiguracaoFalhas#deAmbiente} pelo
+     *                    {@code IntegradorMain})
+     * @param dlq         destino dos eventos que falharam
+     * @param api         tradutores da API e escritor do PostgreSQL ({@value #ID_NEO_PARA_PG})
+     * @throws IllegalArgumentException se dois tradutores do desktop tratarem o mesmo {@code entityType}
      */
     public RotaRoteamento(List<Tradutor<?>> tradutores, MapeadorIds ids, EscritorNeo4j escritor,
                           RepositorioEventosProcessados processados, ConfiguracaoFalhas falhas,

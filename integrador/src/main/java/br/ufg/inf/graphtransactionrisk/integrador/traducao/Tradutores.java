@@ -8,6 +8,12 @@ public final class Tradutores {
     private Tradutores() {
     }
 
+    /**
+     * Tradutores do desktop (sentido desktop → Neo4j).
+     *
+     * @return um tradutor para cada entidade: {@code Customer}, {@code Account}, {@code Device},
+     *         {@code AccountDevice} e {@code Transaction}
+     */
     public static List<Tradutor<?>> doDesktop() {
         return List.of(new TradutorCustomer(), new TradutorAccount(), new TradutorDevice(),
                 new TradutorAccountDevice(), new TradutorTransaction());
@@ -15,7 +21,10 @@ public final class Tradutores {
 
     /**
      * Cadastros da API (sentido API → PostgreSQL). {@code RiskDecision} ({@code transaction.decided})
-     * ainda não tem tradutor (issue #38) e é tratado como evento inválido.
+     * ainda não tem tradutor (pendente, issue #87) e é tratado como evento inválido.
+     *
+     * @return um tradutor para cada entidade: {@code Customer}, {@code Account}, {@code Device},
+     *         {@code AccountDevice} e {@code Transaction}
      */
     public static List<TradutorApi<?>> daApi() {
         return List.of(new TradutorApiCustomer(), new TradutorApiAccount(), new TradutorApiDevice(),

@@ -28,6 +28,7 @@ public final class TradutorDevice extends TradutorEntidade<Device> {
                 dv.os = $os,
                 dv.firstSeenAt = datetime($firstSeenAt)""";
 
+    /** Aceita {@code device.created}, {@code device.updated} e {@code device.deleted}. */
     public TradutorDevice() {
         super("Device", Set.of("device.created", "device.updated"), "device.deleted");
     }
