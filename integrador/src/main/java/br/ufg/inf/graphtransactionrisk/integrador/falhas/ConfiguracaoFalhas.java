@@ -32,6 +32,12 @@ public record ConfiguracaoFalhas(int retryMax, long atrasoInicialMs, double mult
     /** 3 retentativas, 200 ms × 2 até 2 s; reprocesso a cada 30 s, até 10 vezes. */
     public static final ConfiguracaoFalhas PADRAO = new ConfiguracaoFalhas(3, 200, 2.0, 2_000, 30, 10);
 
+    /**
+     * Valida as faixas.
+     *
+     * @throws IllegalArgumentException se algum valor estiver fora da faixa; a mensagem cita a variável
+     *                                  de ambiente correspondente
+     */
     public ConfiguracaoFalhas {
         exigir(retryMax >= 0 && retryMax <= 20, VAR_RETRY_MAX, "entre 0 e 20", retryMax);
         exigir(atrasoInicialMs >= 0, VAR_RETRY_ATRASO_MS, "≥ 0", atrasoInicialMs);
@@ -46,6 +52,7 @@ public record ConfiguracaoFalhas(int retryMax, long atrasoInicialMs, double mult
      * Lê as variáveis {@code INTEGRADOR_*}; variável ausente ou em branco usa o valor de {@link #PADRAO}.
      *
      * @param variaveis nome → valor (ou {@code null}), por exemplo {@code ConfiguracaoMassa::variavel}
+     * @return a configuração validada
      * @throws IllegalArgumentException se algum valor não for numérico ou estiver fora da faixa
      */
     public static ConfiguracaoFalhas deAmbiente(UnaryOperator<String> variaveis) {
@@ -60,7 +67,11 @@ public record ConfiguracaoFalhas(int retryMax, long atrasoInicialMs, double mult
                 inteiroInt(variaveis, VAR_REPROCESSO_LIMITE, p.limiteReprocesso()));
     }
 
-    /** Pior caso da soma das esperas entre as tentativas de um evento, em milissegundos. */
+    /**
+     * Pior caso da soma das esperas entre as tentativas de um evento, em milissegundos.
+     *
+     * @return soma das esperas de todas as retentativas, cada uma limitada a {@code atrasoMaximoMs}
+     */
     public long esperaTotalMs() {
         long total = 0;
         double atraso = atrasoInicialMs;

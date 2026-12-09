@@ -36,6 +36,7 @@ public record EscritaNegocio(String entityType, Acao acao, UUID canonicalId, Ins
     /** Nomes de coluna aceitos: o SQL é montado a partir deles. */
     private static final Pattern COLUNA = Pattern.compile("[a-z][a-z_]*");
 
+    /** O que o evento da API pede; o {@link EscritorNegocio} escolhe o SQL a partir disto e do mapeamento. */
     public enum Acao {
         /** {@code *.created} e {@code account_device.linked}. */
         INSERIR,
@@ -45,14 +46,32 @@ public record EscritaNegocio(String entityType, Acao acao, UUID canonicalId, Ins
         EXCLUIR
     }
 
-    /** Chave estrangeira em UUID: o escritor procura o {@code pg_id} de ({@code entityType}, {@code id}). */
+    /**
+     * Chave estrangeira em UUID: o escritor procura o {@code pg_id} de ({@code entityType}, {@code id}).
+     *
+     * @param entityType entidade referenciada (ex.: {@code Account})
+     * @param id         UUID canônico da entidade referenciada
+     */
     public record Referencia(String entityType, UUID id) {
+        /**
+         * Exige os dois campos.
+         *
+         * @throws NullPointerException se algum for nulo
+         */
         public Referencia {
             Objects.requireNonNull(entityType, "entityType");
             Objects.requireNonNull(id, "id");
         }
     }
 
+    /**
+     * Valida e copia os mapas (imutáveis; aceitam valores nulos).
+     *
+     * @throws NullPointerException     se {@code entityType}, {@code acao} ou {@code occurredAt} for nulo
+     * @throws IllegalArgumentException se faltar {@code canonicalId} fora de {@code AccountDevice}, ou
+     *                                  se algum nome de coluna não tiver só letras minúsculas e
+     *                                  {@code _}, começando por letra
+     */
     public EscritaNegocio {
         Objects.requireNonNull(entityType, "entityType");
         Objects.requireNonNull(acao, "acao");

@@ -16,16 +16,31 @@ import java.util.Objects;
  */
 public interface EscritorNegocio {
 
-    /** Aplica a escrita. Nada fica gravado se lançar exceção. */
+    /**
+     * Aplica a escrita. Nada fica gravado se lançar exceção.
+     *
+     * @param escrita escrita descrita pelo tradutor da API
+     * @return se foi aplicada ou descartada, e o {@code pg_id} da entidade
+     * @throws EntidadeNaoSincronizadaException se a escrita depende de entidade ainda não sincronizada
+     * @throws RestricaoNegocioException        se o PostgreSQL recusar por restrição de integridade
+     * @throws NegocioException                 em outras falhas de acesso ao banco
+     */
     Resultado aplicar(EscritaNegocio escrita);
 
     /**
+     * Resultado de {@link #aplicar}.
+     *
      * @param resultado {@code APLICADO} ou {@code OBSOLETO} (evento mais antigo que o último aplicado,
      *                  duplicata lógica ou nada a excluir)
      * @param pgId      ID da linha da entidade no PostgreSQL, quando ela está mapeada; {@code null} em
      *                  {@code AccountDevice} e em exclusão de entidade nunca sincronizada
      */
     record Resultado(ResultadoAplicacao resultado, Long pgId) {
+        /**
+         * Exige o resultado.
+         *
+         * @throws NullPointerException se {@code resultado} for nulo
+         */
         public Resultado {
             Objects.requireNonNull(resultado, "resultado");
         }

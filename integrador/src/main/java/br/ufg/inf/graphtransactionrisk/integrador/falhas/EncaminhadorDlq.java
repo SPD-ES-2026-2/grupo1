@@ -60,6 +60,12 @@ public final class EncaminhadorDlq implements Processor {
     private final PublicadorDlq publicador;
     private final Clock relogio;
 
+    /**
+     * Encaminhador com o relógio do sistema (UTC) para o {@code falhouEm} do envelope.
+     *
+     * @param repositorio onde gravar a dead letter
+     * @param publicador  quem publica o envelope em {@code spd.dlq}
+     */
     public EncaminhadorDlq(RepositorioDeadLetter repositorio, PublicadorDlq publicador) {
         this(repositorio, publicador, Clock.systemUTC());
     }
@@ -141,7 +147,12 @@ public final class EncaminhadorDlq implements Processor {
         return "nem gravado nem publicado na DLQ";
     }
 
-    /** Se a falha é de dado (não adianta tentar de novo): {@link EventoInvalidoException} ou {@link DadoInvalidoException}. */
+    /**
+     * Se a falha é de dado (não adianta tentar de novo): {@link EventoInvalidoException} ou {@link DadoInvalidoException}.
+     *
+     * @param erro exceção capturada (pode ser {@code null}); a cadeia de causas é percorrida
+     * @return {@code true} se alguma exceção da cadeia for de dado inválido
+     */
     public static boolean invalido(Throwable erro) {
         for (Throwable t = erro; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof EventoInvalidoException || t instanceof DadoInvalidoException) {
@@ -151,7 +162,12 @@ public final class EncaminhadorDlq implements Processor {
         return false;
     }
 
-    /** Classe e mensagem do erro, sem o JSON (que já é guardado à parte), com no máximo {@value #LIMITE_ERRO} caracteres. */
+    /**
+     * Classe e mensagem do erro, sem o JSON (que já é guardado à parte), com no máximo {@value #LIMITE_ERRO} caracteres.
+     *
+     * @param erro exceção capturada, ou {@code null}
+     * @return a descrição, ou {@code "erro desconhecido"} se {@code erro} for nulo
+     */
     public static String descrever(Throwable erro) {
         if (erro == null) {
             return "erro desconhecido";
@@ -169,7 +185,11 @@ public final class EncaminhadorDlq implements Processor {
         return json == null ? "" : json;
     }
 
-    /** Para o {@code onRedelivery}: guarda o contador de retentativas do Camel na troca. */
+    /**
+     * Para o {@code onRedelivery}: guarda o contador de retentativas do Camel na troca.
+     *
+     * @param troca troca que está sendo reenviada
+     */
     public static void anotarRetentativa(Exchange troca) {
         Integer contador = troca.getMessage().getHeader(Exchange.REDELIVERY_COUNTER, Integer.class);
         if (contador != null) {
