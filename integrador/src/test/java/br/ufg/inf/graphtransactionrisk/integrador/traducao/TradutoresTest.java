@@ -6,6 +6,7 @@ import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.conta;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.dados;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.dispositivo;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.evento;
+import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.revisao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.transacao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.uso;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,6 +21,7 @@ import br.ufg.inf.graphtransactionrisk.integrador.canonico.AccountDevice;
 import br.ufg.inf.graphtransactionrisk.integrador.canonico.Customer;
 import br.ufg.inf.graphtransactionrisk.integrador.canonico.Device;
 import br.ufg.inf.graphtransactionrisk.integrador.canonico.Transaction;
+import br.ufg.inf.graphtransactionrisk.integrador.canonico.TransactionReview;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.ComandoNeo4j;
 import java.math.BigDecimal;
@@ -252,6 +254,49 @@ class TradutoresTest {
                 evento("transaction.created", "Transaction", 1L, com(transacao(), "currency", moeda)), ids));
     }
 
+    // ---------- RiskDecision ----------
+
+    @Test
+    void revisao_do_analista_atualiza_a_decisao_no_no_da_transacao() {
+        TradutorRiskDecision tradutor = new TradutorRiskDecision();
+        Traducao<TransactionReview> t = tradutor.paraCanonico(
+                evento("transaction.reviewed", "RiskDecision", 1001L, revisao()), ids);
+
+        assertEquals(new TransactionReview(uuid("Transaction", 1001), "BLOQUEAR",
+                Instant.parse("2026-11-28T10:00:00Z")), t.entidade());
+        assertNull(t.pgId(), "a revisão não entra no controle de ordem da transação");
+        ComandoNeo4j c = tradutor.paraNeo4j(t).get(0);
+        assertTrue(c.cypher().startsWith("MERGE (t:Transaction {id: $id})"), c.cypher());
+        assertTrue(c.cypher().contains("t.reviewedAt <= datetime($reviewedAt)"), c.cypher());
+        assertEquals(mapa("id", uuid("Transaction", 1001).toString(), "decision", "BLOQUEAR",
+                "reviewedAt", "2026-11-28T10:00:00Z"), c.params());
+    }
+
+    @Test
+    void revisao_usa_o_mesmo_uuid_da_transacao_criada_antes() {
+        UUID daTransacao = new TradutorTransaction().paraCanonico(
+                evento("transaction.created", "Transaction", 1001L, transacao()), ids).entidade().id();
+
+        Traducao<TransactionReview> t = new TradutorRiskDecision().paraCanonico(
+                evento("transaction.reviewed", "RiskDecision", 1001L, revisao()), ids);
+
+        assertEquals(daTransacao, t.entidade().transactionId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REVISAR", "aprovar", "CANCELAR"})
+    void revisao_so_aceita_aprovar_ou_bloquear(String decisao) {
+        DadoInvalidoException e = assertThrows(DadoInvalidoException.class, () -> new TradutorRiskDecision().traduzir(
+                evento("transaction.reviewed", "RiskDecision", 1001L, com(revisao(), "decision", decisao)), ids));
+        assertTrue(e.getMessage().contains(decisao), e.getMessage());
+    }
+
+    @Test
+    void revisao_com_data_invalida_e_invalida() {
+        assertThrows(DadoInvalidoException.class, () -> new TradutorRiskDecision().traduzir(
+                evento("transaction.reviewed", "RiskDecision", 1001L, com(revisao(), "reviewedAt", "ontem")), ids));
+    }
+
     // ---------- comum a todos ----------
 
     static Stream<Arguments> eventosValidos() {
@@ -267,7 +312,8 @@ class TradutoresTest {
                 Arguments.of(new TradutorDevice(), "device.deleted", "Device", 13L, Map.of()),
                 Arguments.of(new TradutorAccountDevice(), "account_device.linked", "AccountDevice", null, uso()),
                 Arguments.of(new TradutorAccountDevice(), "account_device.unlinked", "AccountDevice", null, uso()),
-                Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", 1001L, transacao()));
+                Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", 1001L, transacao()),
+                Arguments.of(new TradutorRiskDecision(), "transaction.reviewed", "RiskDecision", 1001L, revisao()));
     }
 
     @ParameterizedTest(name = "{1}")
@@ -337,7 +383,9 @@ class TradutoresTest {
                 Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", transacao(), "amount"),
                 Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", transacao(), "currency"),
                 Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", transacao(), "timestamp"),
-                Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", transacao(), "channel"));
+                Arguments.of(new TradutorTransaction(), "transaction.created", "Transaction", transacao(), "channel"),
+                Arguments.of(new TradutorRiskDecision(), "transaction.reviewed", "RiskDecision", revisao(), "decision"),
+                Arguments.of(new TradutorRiskDecision(), "transaction.reviewed", "RiskDecision", revisao(), "reviewedAt"));
     }
 
     @ParameterizedTest(name = "{1} sem {4}")
@@ -362,18 +410,20 @@ class TradutoresTest {
         return Stream.of(Arguments.of(new TradutorCustomer(), "customer.deleted"),
                 Arguments.of(new TradutorAccount(), "account.deleted"),
                 Arguments.of(new TradutorDevice(), "device.deleted"),
-                Arguments.of(new TradutorTransaction(), "transaction.created"));
+                Arguments.of(new TradutorTransaction(), "transaction.created"),
+                Arguments.of(new TradutorRiskDecision(), "transaction.reviewed"));
     }
 
     @Test
-    void tradutores_do_desktop_cobrem_as_cinco_entidades_e_todos_os_eventos() {
+    void tradutores_do_desktop_cobrem_as_seis_entidades_e_todos_os_eventos() {
         List<Tradutor<?>> todos = Tradutores.doDesktop();
-        assertEquals(Set.of("Customer", "Account", "Device", "AccountDevice", "Transaction"),
+        assertEquals(Set.of("Customer", "Account", "Device", "AccountDevice", "Transaction", "RiskDecision"),
                 todos.stream().map(Tradutor::entityType).collect(Collectors.toSet()));
         assertEquals(Set.of("customer.created", "customer.updated", "customer.deleted",
                         "account.created", "account.updated", "account.deleted",
                         "device.created", "device.updated", "device.deleted",
-                        "account_device.linked", "account_device.unlinked", "transaction.created"),
+                        "account_device.linked", "account_device.unlinked", "transaction.created",
+                        "transaction.reviewed"),
                 todos.stream().flatMap(t -> t.eventTypes().stream()).collect(Collectors.toSet()));
     }
 }

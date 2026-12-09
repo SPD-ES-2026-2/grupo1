@@ -10,7 +10,7 @@ public final class Tradutores {
 
     public static List<Tradutor<?>> doDesktop() {
         return List.of(new TradutorCustomer(), new TradutorAccount(), new TradutorDevice(),
-                new TradutorAccountDevice(), new TradutorTransaction());
+                new TradutorAccountDevice(), new TradutorTransaction(), new TradutorRiskDecision());
     }
 
     /**

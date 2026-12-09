@@ -49,4 +49,8 @@ public final class Eventos {
         return dados("originAccountPgId", 42L, "destinationAccountPgId", 57L, "devicePgId", 13L,
                 "amount", "5200.00", "currency", "BRL", "timestamp", "2026-11-27T14:04:58Z", "channel", "app");
     }
+
+    public static Map<String, Object> revisao() {
+        return dados("decision", "BLOQUEAR", "reviewedAt", "2026-11-28T10:00:00Z");
+    }
 }
