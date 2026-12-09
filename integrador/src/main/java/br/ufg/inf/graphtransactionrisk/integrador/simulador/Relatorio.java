@@ -21,12 +21,21 @@ public final class Relatorio {
 
     private final double limiteMs;
 
-    /** @param limiteMs tempo limite da avaliação (o {@code risco.tempo-limite-ms} da risk-api) */
+    /**
+     * Relatório que conta as amostras acima do tempo limite.
+     *
+     * @param limiteMs tempo limite da avaliação (o {@code risco.tempo-limite-ms} da risk-api)
+     */
     public Relatorio(double limiteMs) {
         this.limiteMs = limiteMs;
     }
 
-    /** Tabela com uma linha por fase. */
+    /**
+     * Tabela com uma linha por fase.
+     *
+     * @param fases fases medidas
+     * @return tabela em Markdown
+     */
     public String tabelaFases(List<ResultadoFase> fases) {
         StringBuilder sb = new StringBuilder();
         sb.append("| Fase | Carga | Requisições | Erros | Throughput (req/s) | p50 (ms) | p95 (ms) | p99 (ms) "
@@ -54,7 +63,12 @@ public final class Relatorio {
         return sb.toString();
     }
 
-    /** Tabela por perfil de transação, juntando as amostras de todas as fases. */
+    /**
+     * Tabela por perfil de transação, juntando as amostras de todas as fases.
+     *
+     * @param fases fases medidas
+     * @return tabela em Markdown
+     */
     public String tabelaPorTipo(List<ResultadoFase> fases) {
         Map<TipoTransacao, List<Amostra>> porTipo = new EnumMap<>(TipoTransacao.class);
         for (ResultadoFase fase : fases) {
@@ -81,7 +95,12 @@ public final class Relatorio {
         return sb.toString();
     }
 
-    /** Distribuição das decisões em todas as fases. */
+    /**
+     * Distribuição das decisões em todas as fases.
+     *
+     * @param fases fases medidas
+     * @return tabela em Markdown
+     */
     public String tabelaDecisoes(List<ResultadoFase> fases) {
         Map<String, Integer> contagem = new TreeMap<>();
         int total = 0;
@@ -99,7 +118,12 @@ public final class Relatorio {
         return sb.toString();
     }
 
-    /** Grava uma linha por amostra de cada fase. */
+    /**
+     * Grava uma linha por amostra de cada fase.
+     *
+     * @param arquivo CSV de saída
+     * @param fases   fases medidas
+     */
     public void gravarCsv(Path arquivo, List<ResultadoFase> fases) {
         StringBuilder sb = new StringBuilder(
                 "fase,perfil,latencia_ms,servico_ms,motor_ms,gravacao_ms,status,completa,decisao,regras,erro\n");

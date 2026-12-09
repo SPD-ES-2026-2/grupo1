@@ -19,11 +19,22 @@ public enum TipoTransacao {
     /** Origem normal usando o dispositivo de outra conta, que ela nunca usou: {@code DISPOSITIVO_NOVO}. */
     DISPOSITIVO_NOVO;
 
-    /** Nome usado na linha de comando e no relatório (ex.: {@code valor_alto}). */
+    /**
+     * Nome usado na linha de comando e no relatório (ex.: {@code valor_alto}).
+     *
+     * @return o nome em minúsculas
+     */
     public String nome() {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Perfil a partir do nome, sem diferenciar maiúsculas.
+     *
+     * @param nome nome do perfil (ex.: {@code valor_alto})
+     * @return o perfil
+     * @throws IllegalArgumentException se o nome não for de nenhum perfil
+     */
     public static TipoTransacao deNome(String nome) {
         return valueOf(nome.strip().toUpperCase(Locale.ROOT));
     }

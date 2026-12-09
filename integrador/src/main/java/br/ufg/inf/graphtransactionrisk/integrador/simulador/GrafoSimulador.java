@@ -36,12 +36,23 @@ public final class GrafoSimulador implements AutoCloseable {
 
     private final Driver driver;
 
+    /**
+     * Conecta ao Neo4j e confere a conexão.
+     *
+     * @param uri     endereço Bolt
+     * @param usuario usuário do Neo4j
+     * @param senha   senha do Neo4j
+     */
     public GrafoSimulador(String uri, String usuario, String senha) {
         this.driver = GraphDatabase.driver(uri, AuthTokens.basic(usuario, senha));
         driver.verifyConnectivity();
     }
 
-    /** Grava as transações (nó, {@code SENT} e {@code RECEIVED_BY}) em lotes. */
+    /**
+     * Grava as transações (nó, {@code SENT} e {@code RECEIVED_BY}) em lotes.
+     *
+     * @param transacoes transações da fase
+     */
     public void gravar(List<TransacaoSimulada> transacoes) {
         List<Map<String, Object>> linhas = new ArrayList<>(transacoes.size());
         for (TransacaoSimulada t : transacoes) {
@@ -62,7 +73,11 @@ public final class GrafoSimulador implements AutoCloseable {
         }
     }
 
-    /** Remove todas as transações simuladas (desta execução ou de anteriores). */
+    /**
+     * Remove todas as transações simuladas (desta execução ou de anteriores).
+     *
+     * @return quantas foram removidas
+     */
     public long removerSimuladas() {
         long total = 0;
         try (Session sessao = driver.session()) {
@@ -77,7 +92,12 @@ public final class GrafoSimulador implements AutoCloseable {
         }
     }
 
-    /** Quantos nós de cada rótulo o grafo tem, para registrar o tamanho no relatório. */
+    /**
+     * Quantos nós de cada rótulo o grafo tem, para registrar o tamanho no relatório.
+     *
+     * @return contagem por rótulo ({@code Customer}, {@code Account}, {@code Device},
+     *         {@code Transaction}) e de relacionamentos
+     */
     public Map<String, Long> tamanho() {
         Map<String, Long> contagem = new LinkedHashMap<>();
         try (Session sessao = driver.session()) {

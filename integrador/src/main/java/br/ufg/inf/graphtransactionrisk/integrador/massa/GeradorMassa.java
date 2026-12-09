@@ -35,14 +35,20 @@ import java.util.Set;
  */
 public final class GeradorMassa {
 
+    /** Semente da carga de demonstração. */
     public static final long SEMENTE_PADRAO = 42L;
+    /** Contas normais da carga de demonstração (além das contas dos cenários de fraude). */
     public static final int CONTAS_NORMAIS = 40;
     /** Prefixo dos dados de demonstração (documento {@code demo-}, conta {@code DEMO-}, fingerprint {@code demo-}). */
     public static final String PREFIXO_DEMO = "demo";
 
+    /** Chave de {@link DadosMassa#aneis()} com as contas normais. */
     public static final String ANEL_NORMAIS = "normais";
+    /** Contas que usam o mesmo dispositivo. */
     public static final String ANEL_DISPOSITIVO_COMPARTILHADO = "dispositivo-compartilhado";
+    /** Contas do ciclo de 3 contas. */
     public static final String ANEL_CICLO_3 = "ciclo-3";
+    /** Contas do ciclo de 5 contas. */
     public static final String ANEL_CICLO_5 = "ciclo-5";
     /** Ordem das contas: conta-laranja, conta final, depois as 6 contas de origem. */
     public static final String ANEL_CONTA_LARANJA = "conta-laranja";
@@ -73,6 +79,13 @@ public final class GeradorMassa {
     private GeradorMassa() {
     }
 
+    /**
+     * Massa de demonstração: {@value #CONTAS_NORMAIS} contas normais e prefixo {@value #PREFIXO_DEMO}.
+     *
+     * @param semente semente do gerador pseudoaleatório
+     * @param base    instante de referência (normalmente "agora"); as datas geradas são relativas a ele
+     * @return a massa
+     */
     public static DadosMassa gerar(long semente, Instant base) {
         return gerar(semente, base, CONTAS_NORMAIS, PREFIXO_DEMO);
     }
@@ -83,8 +96,12 @@ public final class GeradorMassa {
      * diferente de {@link #PREFIXO_DEMO} gera também IDs canônicos diferentes, então as duas massas
      * podem coexistir no mesmo banco.
      *
+     * @param semente       semente do gerador pseudoaleatório
+     * @param base          instante de referência; as datas geradas são relativas a ele
      * @param contasNormais pelo menos 10 (os cenários usam contas normais como destino)
      * @param prefixo       de 1 a 8 letras minúsculas (cabe nas colunas de documento e de número de conta)
+     * @return a massa
+     * @throws IllegalArgumentException se {@code contasNormais} ou {@code prefixo} estiverem fora da faixa
      */
     public static DadosMassa gerar(long semente, Instant base, int contasNormais, String prefixo) {
         if (contasNormais < 10) {
