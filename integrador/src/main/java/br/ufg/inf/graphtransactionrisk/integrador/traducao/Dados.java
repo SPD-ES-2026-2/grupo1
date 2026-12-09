@@ -161,6 +161,32 @@ final class Dados {
         return valor;
     }
 
+    /**
+     * Inteiro obrigatório: número sem parte fracionária (ex.: {@code 70} ou {@code 70.0}) ou texto
+     * com um inteiro (ex.: {@code "70"}).
+     */
+    static int inteiro(Map<String, Object> dados, String campo) {
+        Object valor = dados.get(campo);
+        if (valor == null) {
+            throw ausente(campo);
+        }
+        if (valor instanceof Integer || valor instanceof Short || valor instanceof Byte) {
+            return ((Number) valor).intValue();
+        }
+        if (valor instanceof Number n) {
+            double d = n.doubleValue();
+            if (d != Math.rint(d) || d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) {
+                throw new DadoInvalidoException("inteiro inválido em " + campo + ": " + valor);
+            }
+            return (int) d;
+        }
+        try {
+            return Integer.parseInt(valor.toString().strip());
+        } catch (NumberFormatException e) {
+            throw new DadoInvalidoException("inteiro inválido em " + campo + ": " + valor, e);
+        }
+    }
+
     static BigDecimal decimal(Map<String, Object> dados, String campo) {
         String texto = texto(dados, campo);
         try {

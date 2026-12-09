@@ -7,8 +7,9 @@
  * {@link br.ufg.inf.graphtransactionrisk.integrador.canonico.Account},
  * {@link br.ufg.inf.graphtransactionrisk.integrador.canonico.Device},
  * {@link br.ufg.inf.graphtransactionrisk.integrador.canonico.AccountDevice} (relação N:M, sem ID
- * próprio) e {@link br.ufg.inf.graphtransactionrisk.integrador.canonico.Transaction}. São o passo
- * intermediário dos tradutores, entre o evento e a escrita no destino. {@code RiskDecision}, também
- * descrito no documento, ainda não tem record aqui.
+ * próprio), {@link br.ufg.inf.graphtransactionrisk.integrador.canonico.Transaction} e
+ * {@link br.ufg.inf.graphtransactionrisk.integrador.canonico.RiskDecision} (1:1 com a transação,
+ * identificada pelo UUID dela). São o passo intermediário dos tradutores, entre o evento e a escrita
+ * no destino.
  */
 package br.ufg.inf.graphtransactionrisk.integrador.canonico;
