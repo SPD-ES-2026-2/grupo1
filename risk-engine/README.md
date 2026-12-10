@@ -2,7 +2,7 @@
 
 Biblioteca Java que avalia o risco de uma transação financeira. Recebe uma `Transacao`, aplica cinco regras independentes em paralelo e devolve um **score** de 0 a 100, uma **decisão** (`APROVAR`, `REVISAR` ou `BLOQUEAR`) e os códigos das regras que dispararam.
 
-O módulo não acessa banco de dados. As regras que dependem do histórico consultam o grafo pela interface `ConsultasGrafo`. A implementação sobre o Neo4j ficará na `risk-api` e ainda não existe (issue #19); por enquanto, só há o fake usado nos testes. Isso mantém o motor testável sem infraestrutura.
+O módulo não acessa banco de dados. As regras que dependem do histórico consultam o grafo pela interface `ConsultasGrafo`. A implementação sobre o Neo4j é a `ConsultasGrafoNeo4j`, na [`risk-api`](../risk-api/README.md); nos testes do módulo usa-se um fake. Isso mantém o motor testável sem infraestrutura.
 
 A especificação das regras está em [docs/regras-risco.md](../docs/regras-risco.md). Este README explica como o código a implementa.
 
@@ -21,7 +21,7 @@ A especificação das regras está em [docs/regras-risco.md](../docs/regras-risc
 ## Uso
 
 ```java
-ConsultasGrafo consultas = ...; // implementação sobre o Neo4j, na risk-api (issue #19)
+ConsultasGrafo consultas = ...; // implementação sobre o Neo4j: ConsultasGrafoNeo4j, na risk-api
 MotorRisco motor = MotorRisco.padrao(consultas);
 
 Transacao transacao = new Transacao(
@@ -149,7 +149,7 @@ public class RegraCanalNoturno implements Regra {
 
 - `dispara` é chamado em paralelo com as outras regras: não guarde estado mutável.
 - Uma exceção em `dispara` não derruba a avaliação; ela vira avaliação incompleta.
-- Se a regra precisar de outra consulta ao grafo, acrescente o método em `ConsultasGrafo`, implemente-o no fake de testes (`ConsultasGrafoFake`) e na implementação sobre o Neo4j da `risk-api`, quando ela existir (issue #19), e documente a consulta Cypher em [docs/modelo-grafo.md](../docs/modelo-grafo.md), seção 7.4.
+- Se a regra precisar de outra consulta ao grafo, acrescente o método em `ConsultasGrafo`, implemente-o no fake de testes (`ConsultasGrafoFake`) e na implementação sobre o Neo4j da `risk-api` (`ConsultasGrafoNeo4j`) e documente a consulta Cypher em [docs/modelo-grafo.md](../docs/modelo-grafo.md), seção 7.4.
 - Atualize o catálogo em [docs/regras-risco.md](../docs/regras-risco.md).
 
 ### Outra fonte de dados
