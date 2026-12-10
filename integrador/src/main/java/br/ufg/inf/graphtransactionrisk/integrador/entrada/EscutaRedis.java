@@ -64,9 +64,13 @@ public class EscutaRedis implements AutoCloseable {
     private boolean fechada;
 
     /**
+     * Cria a escuta sem conectar; a conexão e a assinatura acontecem em {@link #start()}.
+     *
      * @param uri    endereço do Redis
      * @param camel  contexto Camel onde está a rota {@value #DESTINO}
      * @param canais canais a assinar (pelo menos um)
+     * @throws IllegalArgumentException se {@code canais} estiver vazio, tiver nome em branco ou
+     *                                  incluir {@code spd.dlq}
      */
     public EscutaRedis(RedisURI uri, CamelContext camel, List<String> canais) {
         Objects.requireNonNull(camel, "camel");

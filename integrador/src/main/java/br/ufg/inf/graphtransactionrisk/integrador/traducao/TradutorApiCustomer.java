@@ -14,6 +14,7 @@ import java.util.UUID;
  */
 public final class TradutorApiCustomer extends TradutorApiEntidade<Customer> {
 
+    /** Aceita {@code customer.created}, {@code customer.updated} e {@code customer.deleted}. */
     public TradutorApiCustomer() {
         super("Customer", "customer.created", "customer.updated", "customer.deleted");
     }

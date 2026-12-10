@@ -31,6 +31,14 @@ public final class GeradorTransacoes {
     private final List<List<String>> ciclos;
     private final Map<String, String> dispositivoDe = new HashMap<>();
 
+    /**
+     * Gerador sobre os anéis da massa (contas normais, dispositivo compartilhado e ciclos).
+     *
+     * @param dados   massa já carregada no Neo4j
+     * @param mix     proporção dos perfis
+     * @param semente semente do sorteio
+     * @throws IllegalArgumentException se a massa tiver menos de duas contas normais
+     */
     public GeradorTransacoes(DadosMassa dados, MixTransacoes mix, long semente) {
         this.rnd = new Random(semente);
         this.mix = Objects.requireNonNull(mix, "mix");
@@ -45,7 +53,12 @@ public final class GeradorTransacoes {
         }
     }
 
-    /** Próxima transação, no perfil sorteado, com o momento informado. */
+    /**
+     * Próxima transação, no perfil sorteado, com o momento informado.
+     *
+     * @param momento momento da transação
+     * @return a transação, com UUID aleatório
+     */
     public TransacaoSimulada proxima(Instant momento) {
         return gerar(mix.sortear(rnd), momento);
     }

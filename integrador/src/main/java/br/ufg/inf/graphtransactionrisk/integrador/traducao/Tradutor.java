@@ -18,19 +18,46 @@ import java.util.Set;
  */
 public interface Tradutor<T> {
 
-    /** {@code entityType} do envelope tratado por este tradutor (ex.: {@code Customer}). */
+    /**
+     * {@code entityType} do envelope tratado por este tradutor (ex.: {@code Customer}).
+     *
+     * @return o nome canônico da entidade
+     */
     String entityType();
 
-    /** {@code eventType} aceitos (ex.: {@code customer.created}). */
+    /**
+     * {@code eventType} aceitos (ex.: {@code customer.created}).
+     *
+     * @return os tipos de evento; a rota trata os demais como evento inválido
+     */
     Set<String> eventTypes();
 
-    /** Passo 1: evento do desktop → entidade canônica, com os IDs já resolvidos. */
+    /**
+     * Passo 1: evento do desktop → entidade canônica, com os IDs já resolvidos.
+     *
+     * @param evento evento com {@code source} {@code desktop}
+     * @param ids    mapeador usado para converter {@code pgId} em UUID (cria o mapeamento se faltar)
+     * @return a entidade canônica e a ação
+     * @throws DadoInvalidoException se o evento não for do desktop, não for deste tradutor ou tiver
+     *                               campo ausente ou inválido
+     */
     Traducao<T> paraCanonico(CrudOperation evento, MapeadorIds ids);
 
-    /** Passo 2: entidade canônica → comandos Cypher idempotentes (docs/modelo-grafo.md, seção 6). */
+    /**
+     * Passo 2: entidade canônica → comandos Cypher idempotentes (docs/modelo-grafo.md, seção 6).
+     *
+     * @param traducao resultado do passo 1
+     * @return comandos a executar em uma única transação
+     */
     List<ComandoNeo4j> paraNeo4j(Traducao<T> traducao);
 
-    /** Os dois passos de uma vez. */
+    /**
+     * Os dois passos de uma vez.
+     *
+     * @param evento evento com {@code source} {@code desktop}
+     * @param ids    mapeador de IDs
+     * @return comandos a executar em uma única transação
+     */
     default List<ComandoNeo4j> traduzir(CrudOperation evento, MapeadorIds ids) {
         return paraNeo4j(paraCanonico(evento, ids));
     }

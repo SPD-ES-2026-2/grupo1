@@ -13,6 +13,7 @@ import java.util.StringJoiner;
  */
 public final class MixTransacoes {
 
+    /** Mix usado quando o parâmetro {@code mix} não é informado. */
     public static final MixTransacoes PADRAO = deTexto(
             "normal=70,valor_alto=10,ciclo=10,dispositivo_compartilhado=5,dispositivo_novo=5");
 
@@ -27,6 +28,14 @@ public final class MixTransacoes {
         }
     }
 
+    /**
+     * Lê o mix no formato {@code tipo=peso,...}.
+     *
+     * @param texto o mix (ex.: {@code normal=80,ciclo=20})
+     * @return o mix
+     * @throws IllegalArgumentException se houver tipo desconhecido, item sem {@code =}, peso negativo
+     *                                  ou todos os pesos zerados
+     */
     public static MixTransacoes deTexto(String texto) {
         Map<TipoTransacao, Integer> pesos = new EnumMap<>(TipoTransacao.class);
         for (String parte : texto.split(",")) {
@@ -52,11 +61,22 @@ public final class MixTransacoes {
         return new MixTransacoes(pesos);
     }
 
+    /**
+     * Peso de um perfil.
+     *
+     * @param tipo perfil
+     * @return o peso, ou 0 se o perfil não está no mix
+     */
     public int peso(TipoTransacao tipo) {
         return pesos.getOrDefault(tipo, 0);
     }
 
-    /** Sorteia um tipo com probabilidade proporcional ao peso. */
+    /**
+     * Sorteia um tipo com probabilidade proporcional ao peso.
+     *
+     * @param rnd gerador pseudoaleatório
+     * @return o perfil sorteado
+     */
     public TipoTransacao sortear(Random rnd) {
         int alvo = rnd.nextInt(total);
         for (TipoTransacao tipo : TipoTransacao.values()) {

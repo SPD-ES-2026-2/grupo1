@@ -39,11 +39,25 @@ public class EscritorNeo4j implements AutoCloseable {
 
     private final Driver driver;
 
+    /**
+     * Escritor com a configuração padrão do driver. O driver não conecta aqui; use {@link #preparar()}.
+     *
+     * @param uri     endereço Bolt (ex.: {@code bolt://localhost:7687})
+     * @param usuario usuário do Neo4j
+     * @param senha   senha do Neo4j
+     */
     public EscritorNeo4j(String uri, String usuario, String senha) {
         this(GraphDatabase.driver(uri, AuthTokens.basic(usuario, senha)));
     }
 
-    /** Com configuração própria do driver, por exemplo {@link #configuracaoIntegrador(Duration, Duration)}. */
+    /**
+     * Com configuração própria do driver, por exemplo {@link #configuracaoIntegrador(Duration, Duration)}.
+     *
+     * @param uri     endereço Bolt
+     * @param usuario usuário do Neo4j
+     * @param senha   senha do Neo4j
+     * @param config  configuração do driver
+     */
     public EscritorNeo4j(String uri, String usuario, String senha, Config config) {
         this(GraphDatabase.driver(uri, AuthTokens.basic(usuario, senha), Objects.requireNonNull(config, "config")));
     }
@@ -53,6 +67,10 @@ public class EscritorNeo4j implements AutoCloseable {
      * de obtenção de conexão do pool, e tempo máximo das novas tentativas internas de
      * {@code executeWrite}. Assim uma escrita com o Neo4j fora do ar falha em poucos segundos e o
      * retry fica com a rota.
+     *
+     * @param timeoutConexao tempo limite de conexão; a obtenção de conexão do pool espera o dobro
+     * @param retryInterno   tempo máximo das novas tentativas internas do driver
+     * @return a configuração do driver
      */
     public static Config configuracaoIntegrador(Duration timeoutConexao, Duration retryInterno) {
         return Config.builder()
@@ -78,7 +96,11 @@ public class EscritorNeo4j implements AutoCloseable {
         }
     }
 
-    /** Executa os comandos, na ordem, em uma transação. Lista vazia não abre sessão. */
+    /**
+     * Executa os comandos, na ordem, em uma transação. Lista vazia não abre sessão.
+     *
+     * @param comandos comandos de um evento
+     */
     public void escrever(List<ComandoNeo4j> comandos) {
         Objects.requireNonNull(comandos, "comandos");
         if (comandos.isEmpty()) {
@@ -100,6 +122,9 @@ public class EscritorNeo4j implements AutoCloseable {
      * excluído), não faz nada. Não passa pela API, então não gera evento ("sem eco").
      *
      * @param rotulo {@code Customer}, {@code Account}, {@code Device} ou {@code Transaction}
+     * @param id     UUID canônico do nó
+     * @param pgId   ID da linha no PostgreSQL
+     * @throws IllegalArgumentException se o rótulo não for um dos quatro acima
      */
     public void gravarPgId(String rotulo, UUID id, long pgId) {
         escrever(List.of(comandoPgId(rotulo, id, pgId)));

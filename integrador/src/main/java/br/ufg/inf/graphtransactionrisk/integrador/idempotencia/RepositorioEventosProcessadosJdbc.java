@@ -44,6 +44,8 @@ public final class RepositorioEventosProcessadosJdbc implements RepositorioEvent
     private boolean fechado;
 
     /**
+     * Cria o repositório sem abrir conexão; a primeira é pedida na primeira operação.
+     *
      * @param conexoes fornece uma conexão nova a cada chamada; o repositório só a pede quando não tem
      *                 uma conexão válida, reaproveita-a e a fecha ao descartá-la ou em {@link #close()}
      */
@@ -51,7 +53,15 @@ public final class RepositorioEventosProcessadosJdbc implements RepositorioEvent
         this.conexoes = Objects.requireNonNull(conexoes, "conexoes");
     }
 
-    /** Repositório que abre conexões com {@link DriverManager} (uma por vez, reaproveitada). */
+    /**
+     * Repositório que abre conexões com {@link DriverManager} (uma por vez, reaproveitada). Nada é
+     * aberto aqui: falha de conexão aparece na primeira operação.
+     *
+     * @param url     URL JDBC do PostgreSQL
+     * @param usuario usuário do banco
+     * @param senha   senha do banco
+     * @return o repositório ainda sem conexão
+     */
     public static RepositorioEventosProcessadosJdbc comDriverManager(String url, String usuario, String senha) {
         return new RepositorioEventosProcessadosJdbc(() -> {
             try {

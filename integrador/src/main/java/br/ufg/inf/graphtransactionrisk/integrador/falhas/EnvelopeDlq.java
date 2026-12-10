@@ -11,18 +11,34 @@ import java.util.UUID;
  * malformado. Campos desconhecidos ficam {@code null} no JSON.
  *
  * @param dlqId      id da linha em {@code integracao.dead_letter}; {@code null} se a gravação falhou
+ * @param canal      canal Redis de origem do evento
+ * @param eventId    {@code eventId} do envelope, ou {@code null} se não deu para ler
+ * @param eventType  {@code eventType}, ou {@code null}
+ * @param entityType {@code entityType}, ou {@code null}
+ * @param status     {@code PENDENTE} ou {@code INVALIDO}
+ * @param erro       descrição da falha
  * @param tentativas tentativas feitas antes de desistir (1 + retentativas)
  * @param falhouEm   momento em que o evento foi para a DLQ
+ * @param evento     o JSON original, como texto
  */
 public record EnvelopeDlq(Long dlqId, String canal, UUID eventId, String eventType, String entityType,
                           StatusDeadLetter status, String erro, int tentativas, Instant falhouEm, String evento) {
 
+    /**
+     * Exige status e momento da falha.
+     *
+     * @throws NullPointerException se {@code status} ou {@code falhouEm} for nulo
+     */
     public EnvelopeDlq {
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(falhouEm, "falhouEm");
     }
 
-    /** JSON compacto, na ordem dos campos do record. */
+    /**
+     * JSON compacto, na ordem dos campos do record.
+     *
+     * @return o envelope publicado em {@code spd.dlq} (docs/06-tratamento-falhas.md, seção 6.4)
+     */
     public String paraJson() {
         JsonObject json = new JsonObject();
         json.addProperty("dlqId", dlqId);

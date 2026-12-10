@@ -30,6 +30,7 @@ public final class TradutorAccount extends TradutorEntidade<Account> {
             MERGE (c:Customer {id: $customerId})
             MERGE (c)-[:OWNS]->(a)""";
 
+    /** Aceita {@code account.created}, {@code account.updated} e {@code account.deleted}. */
     public TradutorAccount() {
         super("Account", Set.of("account.created", "account.updated"), "account.deleted");
     }

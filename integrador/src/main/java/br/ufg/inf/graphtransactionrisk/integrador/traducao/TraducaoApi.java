@@ -13,6 +13,7 @@ import java.util.UUID;
  * @param canonicalId UUID da entidade ({@code payload.canonicalId}); {@code null} em {@code AccountDevice}
  * @param occurredAt  {@code occurredAt} do evento
  * @param entidade    entidade canônica (em exclusões, só os identificadores vêm preenchidos)
+ * @param <T>         tipo da entidade canônica
  */
 public record TraducaoApi<T>(Acao acao, String entityType, UUID canonicalId, Instant occurredAt, T entidade) {
 }

@@ -12,6 +12,7 @@ public interface PublicadorDlq {
     /**
      * Publica e espera a confirmação do Redis (com tempo limite).
      *
+     * @param envelopeJson o {@link EnvelopeDlq} em JSON ({@link EnvelopeDlq#paraJson()})
      * @throws RuntimeException se a publicação falhar; quem chama registra e segue
      */
     void publicar(String envelopeJson);

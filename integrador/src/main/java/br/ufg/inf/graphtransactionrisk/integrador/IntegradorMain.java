@@ -41,6 +41,10 @@ import org.apache.camel.impl.DefaultCamelContext;
  */
 public final class IntegradorMain {
 
+    /**
+     * Endereço do Redis quando {@code REDIS_URI} não está no ambiente do processo (essa variável não
+     * é lida do {@code .env}).
+     */
     public static final String URI_PADRAO = "redis://localhost:6379";
 
     /** Canais assinados. {@code spd.dlq} fica de fora de propósito: o integrador publica nele. */
@@ -65,6 +69,13 @@ public final class IntegradorMain {
                        RotaRoteamento rotas) {
     }
 
+    /**
+     * Sobe o integrador e bloqueia a thread principal até o processo ser encerrado; o gancho de
+     * encerramento fecha tudo na ordem de {@code encerrar}.
+     *
+     * @param args ignorados
+     * @throws InterruptedException se a thread principal for interrompida enquanto espera
+     */
     public static void main(String[] args) throws InterruptedException {
         CamelContext camel = new DefaultCamelContext();
         EscutaRedis escuta = null;

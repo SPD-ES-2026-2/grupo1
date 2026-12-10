@@ -9,12 +9,18 @@ import java.util.UUID;
  */
 public interface RepositorioEventosProcessados {
 
-    /** Se o evento já foi tratado (registrado) antes. */
+    /**
+     * Se o evento já foi tratado (registrado) antes.
+     *
+     * @param eventId {@code eventId} do envelope
+     * @return {@code true} se ele já está registrado
+     */
     boolean jaProcessado(UUID eventId);
 
     /**
      * Registra o evento como tratado.
      *
+     * @param eventId {@code eventId} do envelope
      * @return {@code true} se inseriu; {@code false} se ele já estava registrado (sem erro)
      */
     boolean registrar(UUID eventId);

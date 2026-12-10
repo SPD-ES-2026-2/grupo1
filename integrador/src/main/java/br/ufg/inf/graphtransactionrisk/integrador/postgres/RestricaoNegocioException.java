@@ -14,11 +14,21 @@ import java.sql.SQLException;
  */
 public class RestricaoNegocioException extends NegocioException implements SemRetry {
 
+    /**
+     * Violação de restrição relatada pelo driver JDBC.
+     *
+     * @param mensagem descrição da escrita recusada
+     * @param causa    a exceção do PostgreSQL, com o SQLState da classe {@code 23}
+     */
     public RestricaoNegocioException(String mensagem, SQLException causa) {
         super(mensagem, causa);
     }
 
-    /** SQLState da violação (ex.: {@code 23505} unicidade, {@code 23503} chave estrangeira). */
+    /**
+     * SQLState da violação (ex.: {@code 23505} unicidade, {@code 23503} chave estrangeira).
+     *
+     * @return o SQLState da {@link SQLException} de origem
+     */
     public String sqlState() {
         return ((SQLException) getCause()).getSQLState();
     }

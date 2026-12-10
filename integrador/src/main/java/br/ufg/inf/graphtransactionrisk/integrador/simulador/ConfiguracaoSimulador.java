@@ -37,6 +37,12 @@ public record ConfiguracaoSimulador(String api, int contas, long semente, boolea
     /**
      * Lê os argumentos {@code chave=valor}. A URL da API, se não for informada, vem de {@code API_URL}
      * (ambiente ou {@code .env}), ou é {@code http://localhost:<API_PORT ou 8080>}.
+     *
+     * @param args      argumentos {@code chave=valor}, separados por espaço
+     * @param apiPadrao URL da API quando {@code api} não é informado
+     * @return a configuração validada
+     * @throws IllegalArgumentException se houver argumento sem {@code =}, chave desconhecida ou valor
+     *                                  fora da faixa
      */
     public static ConfiguracaoSimulador deArgumentos(String[] args, String apiPadrao) {
         Map<String, String> v = new HashMap<>();
