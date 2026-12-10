@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
+/** Avalia transações com o motor de regras, grava a decisão no grafo e a publica para o integrador. */
 @Service
 public class AvaliacaoServico {
 
@@ -26,6 +27,13 @@ public class AvaliacaoServico {
     private final TransacaoRepositorio transacoes;
     private final PublicadorRedis publicador;
 
+    /**
+     * Cria o serviço.
+     *
+     * @param motor      motor de regras de risco
+     * @param transacoes repositório de transações do grafo
+     * @param publicador publicador dos eventos da API em {@code spd.neo.events}
+     */
     public AvaliacaoServico(MotorRisco motor, TransacaoRepositorio transacoes, PublicadorRedis publicador) {
         this.motor = motor;
         this.transacoes = transacoes;
@@ -37,13 +45,32 @@ public class AvaliacaoServico {
      * pelo tempo limite, {@code risco.tempo-limite-ms}) e a gravação da decisão no Neo4j, que vem
      * depois e fica fora desse limite.
      */
+    /**
+     * Resultado da avaliação com os tempos.
+     *
+     * @param resposta resposta da avaliação
+     * @param motor    tempo do motor de regras
+     * @param gravacao tempo da gravação da decisão no Neo4j
+     */
     public record AvaliacaoCronometrada(AvaliacaoResposta resposta, Duration motor, Duration gravacao) {
     }
 
+    /**
+     * Avalia a transação.
+     *
+     * @param req dados da transação
+     * @return a decisão
+     */
     public AvaliacaoResposta avaliar(AvaliacaoRequisicao req) {
         return avaliarCronometrado(req).resposta();
     }
 
+    /**
+     * Avalia a transação, grava a decisão se ela existe no grafo e publica {@code transaction.decided}.
+     *
+     * @param req dados da transação
+     * @return a decisão e os tempos de cada etapa
+     */
     public AvaliacaoCronometrada avaliarCronometrado(AvaliacaoRequisicao req) {
         Transacao transacao = new Transacao(
                 req.id() == null || req.id().isBlank() ? UUID.randomUUID().toString() : req.id(),

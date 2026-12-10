@@ -8,12 +8,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** Configuração do motor de risco. */
 @Configuration
 public class ConfiguracaoMotorRisco {
 
     /**
      * Motor com as regras padrão. O tempo limite vem de {@code risco.tempo-limite-ms}
      * (padrão: o do motor, 300 ms) para poder ser ajustado em ambientes lentos, como o CI.
+     *
+     * @param consultas     consultas ao grafo usadas pelas regras
+     * @param tempoLimiteMs tempo limite da avaliação, em milissegundos
+     * @return o motor de risco
      */
     @Bean
     public MotorRisco motorRisco(ConsultasGrafo consultas,

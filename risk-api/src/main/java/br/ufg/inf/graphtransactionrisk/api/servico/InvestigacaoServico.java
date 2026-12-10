@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class InvestigacaoServico {
 
+    /** Máximo de transferências por ciclo aceito pela consulta. */
     public static final int MAX_TRANSFERENCIAS = 6;
     private static final String CODIGO_TEMPO_ESGOTADO = "Neo.ClientError.Transaction.TransactionTimedOut";
 
@@ -30,6 +31,13 @@ public class InvestigacaoServico {
     private final Driver driver;
     private final TransactionConfig configCiclos;
 
+    /**
+     * Cria o serviço.
+     *
+     * @param neo4j              cliente do Neo4j para as consultas simples
+     * @param driver             driver, usado na consulta de ciclos (tempo limite no servidor)
+     * @param tempoLimiteCiclosS tempo máximo da consulta de ciclos, em segundos
+     */
     public InvestigacaoServico(Neo4jClient neo4j, Driver driver,
             @org.springframework.beans.factory.annotation.Value("${risco.investigacao.tempo-limite-ciclos-s:"
                     + TEMPO_LIMITE_CICLOS_PADRAO_S + "}") int tempoLimiteCiclosS) {
@@ -42,7 +50,12 @@ public class InvestigacaoServico {
                 .build();
     }
 
-    /** 7.1: dispositivos usados por pelo menos {@code minContas} contas, do mais compartilhado ao menos. */
+    /**
+     * 7.1: dispositivos usados por pelo menos {@code minContas} contas, do mais compartilhado ao menos.
+     *
+     * @param minContas número mínimo de contas
+     * @return os dispositivos
+     */
     public List<DispositivoCompartilhado> dispositivosCompartilhados(long minContas) {
         return List.copyOf(neo4j.query("""
                         MATCH (d:Device)<-[:USES_DEVICE]-(a:Account)
@@ -63,7 +76,12 @@ public class InvestigacaoServico {
                 .all());
     }
 
-    /** 7.1: contas ligadas ao dispositivo (identificado pelo {@code id} ou pelo fingerprint), com titulares. */
+    /**
+     * 7.1: contas ligadas ao dispositivo (identificado pelo {@code id} ou pelo fingerprint), com titulares.
+     *
+     * @param dispositivo id ou fingerprint
+     * @return as contas, vazio se o dispositivo não existe
+     */
     public List<ContaDoDispositivo> contasDoDispositivo(String dispositivo) {
         return List.copyOf(neo4j.query("""
                         MATCH (d:Device)<-[:USES_DEVICE]-(a:Account)
@@ -81,6 +99,14 @@ public class InvestigacaoServico {
     /**
      * 7.2: ciclos simples de {@code minTransferencias} a {@code maxTransferencias} transferências desde
      * {@code desde}, cada ciclo uma única vez (a partir da conta de menor id), do maior valor ao menor.
+     *
+     * @param desde             início da janela
+     * @param minTransferencias mínimo de transferências (no mínimo 2)
+     * @param maxTransferencias máximo de transferências (até {@value #MAX_TRANSFERENCIAS})
+     * @param limite            máximo de ciclos devolvidos
+     * @return os ciclos
+     * @throws ConsultaDemoradaException se a consulta passar do tempo máximo
+     * @throws IllegalArgumentException  se os limites forem inválidos
      */
     public List<Ciclo> ciclos(Instant desde, int minTransferencias, int maxTransferencias, int limite) {
         if (minTransferencias < 2 || maxTransferencias < minTransferencias
@@ -119,6 +145,11 @@ public class InvestigacaoServico {
     /**
      * 7.3: contas que recebem de pelo menos {@code minOrigens} origens distintas desde {@code desde} e
      * repassam pelo menos {@code razaoRepasse} (0 a 1) do que recebem.
+     *
+     * @param desde        início da janela
+     * @param minOrigens   mínimo de origens distintas
+     * @param razaoRepasse fração mínima repassada
+     * @return as contas suspeitas, das que têm mais origens para as que têm menos
      */
     public List<ContaLaranja> contasLaranja(Instant desde, long minOrigens, double razaoRepasse) {
         return List.copyOf(neo4j.query("""
