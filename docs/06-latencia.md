@@ -130,5 +130,5 @@ Por perfil de transação e distribuição das decisões: copiar as duas última
 - **Uma máquina.** Simulador, API e Neo4j rodam na mesma máquina e disputam CPU; em produção o cliente e o banco estariam em outras máquinas. Os números valem para comparar fases entre si, não como capacidade absoluta.
 - **Grafo esparso.** A massa tem ~1,9 transferência por conta e poucos anéis de fraude. A busca de ciclo (`CICLO`) custa mais em grafos densos; aumentar `contas` aumenta o grafo, mas não a densidade.
 - **Regras atrasadas continuam rodando.** O tempo limite não interrompe a regra atrasada: a tarefa segue no executor e o resultado é descartado ([regras-risco.md](regras-risco.md)). Sob carga alta, essas tarefas ainda ocupam CPU e conexões com o Neo4j e podem atrasar as avaliações seguintes.
-- **Só o Neo4j.** O simulador não passa pelo integrador nem pelo PostgreSQL: mede a avaliação, não a sincronização da decisão (#38, #74).
+- **Só o Neo4j.** O simulador não passa pelo integrador nem pelo PostgreSQL: mede a avaliação, não a sincronização da decisão (#74, #87).
 - **Transações gravadas direto no grafo.** Quando a API tiver `POST /transactions` (#73), o simulador pode criar as transações por ela, em vez de gravar no Neo4j.

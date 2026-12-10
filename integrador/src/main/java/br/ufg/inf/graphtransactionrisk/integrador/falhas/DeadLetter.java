@@ -24,16 +24,39 @@ public record DeadLetter(long id, String canal, UUID eventId, String eventType, 
                          StatusDeadLetter status, String erro, int tentativas, int reprocessos,
                          Instant criadoEm, Instant atualizadoEm, String evento) {
 
+    /**
+     * Exige canal, status e evento.
+     *
+     * @throws NullPointerException se {@code canal}, {@code status} ou {@code evento} for nulo
+     */
     public DeadLetter {
         Objects.requireNonNull(canal, "canal");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(evento, "evento");
     }
 
-    /** Dados de uma dead letter ainda não gravada (o banco gera id, datas e {@code reprocessos = 0}). */
+    /**
+     * Dados de uma dead letter ainda não gravada (o banco gera id, datas e {@code reprocessos = 0}).
+     *
+     * @param canal      canal Redis de origem
+     * @param eventId    {@code eventId}, ou {@code null} se o JSON não permitiu lê-lo
+     * @param eventType  {@code eventType}, se lido
+     * @param entityType {@code entityType}, se lido
+     * @param status     {@code PENDENTE} ou {@code INVALIDO}
+     * @param erro       descrição da falha
+     * @param tentativas tentativas na entrega original (1 + retentativas)
+     * @param evento     o JSON original
+     */
     public record Nova(String canal, UUID eventId, String eventType, String entityType,
                        StatusDeadLetter status, String erro, int tentativas, String evento) {
 
+        /**
+         * Valida a dead letter nova.
+         *
+         * @throws NullPointerException     se {@code canal}, {@code status}, {@code erro} ou {@code evento}
+         *                                  for nulo
+         * @throws IllegalArgumentException se o status não for {@code PENDENTE} nem {@code INVALIDO}
+         */
         public Nova {
             Objects.requireNonNull(canal, "canal");
             Objects.requireNonNull(status, "status");

@@ -8,6 +8,7 @@ import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.TRA
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.cliente;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.clienteSemEndereco;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.conta;
+import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.decisao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.dispositivo;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.transacao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.uso;
@@ -360,5 +361,119 @@ class EscritorNegocioJdbcIntegracaoTest {
         assertEquals("Maria Souza", valor("SELECT name FROM customer WHERE id = ?", cliente));
         assertEquals("Rua 10", valor("SELECT street FROM address WHERE id = ?", endereco));
         assertEquals(List.of(1L, 1L), List.of(contar("customer"), contar("address")));
+    }
+
+    // --- decisão de risco (transaction.decided) ---
+
+    private static final Instant AVALIADA = Instant.parse("2026-11-27T15:12:00.250Z");
+
+    /** O catálogo não existe num banco limpo: o teste cadastra as regras que usa. */
+    private void catalogo(String... codigos) throws SQLException {
+        try (PreparedStatement ps = pg.prepareStatement(
+                "INSERT INTO risk_rule (code, description, weight) VALUES (?, ?, 10)")) {
+            for (String codigo : codigos) {
+                ps.setString(1, codigo);
+                ps.setString(2, "Regra " + codigo);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private EscritorNegocio.Resultado decidir(int score, String decisao, Instant avaliadaEm, List<String> regras) {
+        return aplicar("transaction.decided", "RiskDecision", TRANSACAO, decisao(score, decisao, avaliadaEm, regras),
+                avaliadaEm.plusMillis(50));
+    }
+
+    /** Códigos ligados à decisão, em ordem alfabética e separados por vírgula ({@code null} se nenhum). */
+    private Object regrasLigadas(long transacao) throws SQLException {
+        return valor("SELECT string_agg(r.code, ',' ORDER BY r.code) FROM risk_decision_rule l "
+                + "JOIN risk_rule r ON r.id = l.rule_id WHERE l.transaction_id = ?", transacao);
+    }
+
+    private long criarTransacao() throws SQLException {
+        criarCadastro();
+        aplicar("transaction.created", "Transaction", TRANSACAO, transacao(CONTA_A, CONTA_B, DISPOSITIVO), T1);
+        return pgId(TRANSACAO);
+    }
+
+    @Test
+    void decisao_faz_upsert_regrava_as_regras_e_respeita_a_ordem_por_evaluated_at() throws SQLException {
+        long tx = criarTransacao();
+        catalogo("VALOR_ALTO", "CICLO", "VELOCIDADE");
+        long mapeamentos = contar("integracao.id_mapping");
+
+        assertEquals(new EscritorNegocio.Resultado(ResultadoAplicacao.APLICADO, null),
+                decidir(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO", "CICLO", "TEMPO_ESGOTADO")));
+        assertEquals("70|BLOQUEAR", valor("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = ?", tx));
+        assertEquals(AVALIADA, instante(valor("SELECT evaluated_at FROM risk_decision WHERE transaction_id = ?", tx)));
+        assertEquals("CICLO,VALOR_ALTO", regrasLigadas(tx), "TEMPO_ESGOTADO não é ligado");
+        assertEquals(mapeamentos, contar("integracao.id_mapping"), "RiskDecision não tem linha em id_mapping");
+        assertEquals(T1, instante(valor("SELECT last_occurred_at FROM integracao.id_mapping WHERE canonical_id = ?",
+                TRANSACAO)), "last_occurred_at da transação não muda");
+
+        // mais recente: sobrescreve e regrava as regras
+        assertEquals(ResultadoAplicacao.APLICADO,
+                decidir(25, "APROVAR", AVALIADA.plusSeconds(5), List.of("VELOCIDADE")).resultado());
+        assertEquals(1, contar("risk_decision"));
+        assertEquals("25|APROVAR", valor("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = ?", tx));
+        assertEquals("VELOCIDADE", regrasLigadas(tx));
+
+        // mais antiga ou com o mesmo evaluatedAt: descartada, nada muda
+        assertEquals(ResultadoAplicacao.OBSOLETO,
+                decidir(90, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO", "CICLO")).resultado());
+        assertEquals(ResultadoAplicacao.OBSOLETO,
+                decidir(90, "BLOQUEAR", AVALIADA.plusSeconds(5), List.of("CICLO")).resultado());
+        assertEquals("25|APROVAR", valor("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = ?", tx));
+        assertEquals("VELOCIDADE", regrasLigadas(tx));
+
+        // mais recente sem regras: apaga as ligações
+        assertEquals(ResultadoAplicacao.APLICADO, decidir(0, "APROVAR", AVALIADA.plusSeconds(10), null).resultado());
+        assertNull(regrasLigadas(tx));
+        assertEquals(0, contar("risk_decision_rule"));
+    }
+
+    @Test
+    void regra_fora_do_catalogo_desfaz_o_upsert_e_as_ligacoes() throws SQLException {
+        long tx = criarTransacao();
+        catalogo("VALOR_ALTO", "CICLO");
+        decidir(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO", "CICLO"));
+
+        RegraDesconhecidaException erro = assertThrows(RegraDesconhecidaException.class, () -> decidir(40, "REVISAR",
+                AVALIADA.plusSeconds(5), List.of("VALOR_ALTO", "NOVA_1", "TEMPO_ESGOTADO", "NOVA_2")));
+
+        assertEquals(List.of("NOVA_1", "NOVA_2"), erro.codigos());
+        assertEquals("70|BLOQUEAR", valor("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = ?", tx),
+                "o upsert foi desfeito");
+        assertEquals(AVALIADA, instante(valor("SELECT evaluated_at FROM risk_decision WHERE transaction_id = ?", tx)));
+        assertEquals("CICLO,VALOR_ALTO", regrasLigadas(tx), "as ligações antigas continuam");
+        assertEquals(2, contar("risk_rule"), "o integrador não cria regras");
+
+        // cadastrado o catálogo, o mesmo evento é aplicado
+        catalogo("NOVA_1", "NOVA_2");
+        assertEquals(ResultadoAplicacao.APLICADO, decidir(40, "REVISAR", AVALIADA.plusSeconds(5),
+                List.of("VALOR_ALTO", "NOVA_1", "TEMPO_ESGOTADO", "NOVA_2")).resultado());
+        assertEquals("NOVA_1,NOVA_2,VALOR_ALTO", regrasLigadas(tx));
+    }
+
+    @Test
+    void decisao_de_transacao_nao_sincronizada_ou_sem_linha_nao_grava_nada() throws SQLException {
+        catalogo("VALOR_ALTO");
+        EntidadeNaoSincronizadaException erro = assertThrows(EntidadeNaoSincronizadaException.class,
+                () -> decidir(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO")));
+        assertEquals("Transaction", erro.entityType());
+        assertEquals(TRANSACAO, erro.id());
+        assertEquals(0, contar("risk_decision"));
+
+        // mapeamento sem a linha de transaction: a chave estrangeira de risk_decision recusa
+        try (PreparedStatement ps = pg.prepareStatement("INSERT INTO integracao.id_mapping (canonical_id, entity_type, "
+                + "pg_id, last_occurred_at) VALUES (?, 'Transaction', 999999, ?)")) {
+            ps.setObject(1, TRANSACAO);
+            ps.setObject(2, OffsetDateTime.parse("2026-11-27T10:00:00Z"));
+            ps.executeUpdate();
+        }
+        assertEquals("23503", assertThrows(RestricaoNegocioException.class,
+                () -> decidir(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO"))).sqlState());
+        assertEquals(0, contar("risk_decision"));
+        assertEquals(0, contar("risk_decision_rule"));
     }
 }

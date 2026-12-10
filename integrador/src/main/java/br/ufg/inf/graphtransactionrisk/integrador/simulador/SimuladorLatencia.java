@@ -36,6 +36,11 @@ public final class SimuladorLatencia {
     private SimuladorLatencia() {
     }
 
+    /**
+     * Roda o simulador.
+     *
+     * @param args parâmetros {@code chave=valor} ({@link ConfiguracaoSimulador})
+     */
     public static void main(String[] args) {
         String apiPadrao = ConfiguracaoMassa.variavel("API_URL",
                 "http://localhost:" + ConfiguracaoMassa.variavel("API_PORT", "8080"));

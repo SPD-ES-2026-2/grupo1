@@ -30,6 +30,12 @@ public final class ClienteAvaliacao implements ExecutorCarga.Avaliador, AutoClos
     private final HttpClient http;
     private final URI endpoint;
 
+    /**
+     * Cliente para {@code <urlBase>/transactions/evaluate}, com tempo limite de conexão de 5 s e de
+     * resposta de 10 s.
+     *
+     * @param urlBase URL base da risk-api (ex.: {@code http://localhost:8080}); barra final é ignorada
+     */
     public ClienteAvaliacao(String urlBase) {
         String base = urlBase.endsWith("/") ? urlBase.substring(0, urlBase.length() - 1) : urlBase;
         this.endpoint = URI.create(base + "/transactions/evaluate");
@@ -39,6 +45,11 @@ public final class ClienteAvaliacao implements ExecutorCarga.Avaliador, AutoClos
                 .build();
     }
 
+    /**
+     * Endereço chamado.
+     *
+     * @return a URI de {@code POST /transactions/evaluate}
+     */
     public URI endpoint() {
         return endpoint;
     }

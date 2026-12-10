@@ -30,6 +30,7 @@ public final class TradutorTransaction extends TradutorEntidade<Transaction> {
             MERGE (o)-[:SENT]->(t)
             MERGE (t)-[:RECEIVED_BY]->(d)""";
 
+    /** Aceita só {@code transaction.created}. */
     public TradutorTransaction() {
         // o desktop só publica transaction.created; transaction.decided (API) não é desta rota
         super("Transaction", Set.of("transaction.created"), null);

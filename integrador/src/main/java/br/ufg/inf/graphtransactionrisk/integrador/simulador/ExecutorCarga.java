@@ -29,12 +29,31 @@ public final class ExecutorCarga {
     /** Quem efetivamente avalia uma transação (o cliente HTTP, ou um falso nos testes). */
     @FunctionalInterface
     public interface Avaliador {
+        /**
+         * Avalia uma transação e mede o tempo.
+         *
+         * @param transacao     transação a avaliar
+         * @param agendadoNanos instante agendado ({@link System#nanoTime()}), início da latência
+         * @return a amostra, também em caso de erro
+         */
         Amostra avaliar(TransacaoSimulada transacao, long agendadoNanos);
     }
 
-    /** Amostras de uma fase e quanto tempo ela levou do primeiro envio à última resposta. */
+    /**
+     * Amostras de uma fase e quanto tempo ela levou do primeiro envio à última resposta.
+     *
+     * @param nome      nome da fase (ex.: {@code taxa-50})
+     * @param descricao carga aplicada, para o relatório
+     * @param amostras  uma por requisição
+     * @param duracao   do primeiro envio à última resposta
+     */
     public record ResultadoFase(String nome, String descricao, List<Amostra> amostras, Duration duracao) {
 
+        /**
+         * Requisições por segundo na fase.
+         *
+         * @return amostras divididas pela duração, ou 0 se a duração for zero
+         */
         public double throughput() {
             double segundos = duracao.toNanos() / 1e9;
             return segundos > 0 ? amostras.size() / segundos : 0;
@@ -43,11 +62,24 @@ public final class ExecutorCarga {
 
     private final Avaliador avaliador;
 
+    /**
+     * Executor que usa o {@code avaliador} em cada requisição.
+     *
+     * @param avaliador quem envia cada requisição (normalmente o {@link ClienteAvaliacao})
+     */
     public ExecutorCarga(Avaliador avaliador) {
         this.avaliador = Objects.requireNonNull(avaliador, "avaliador");
     }
 
-    /** Laço aberto: {@code taxaPorSegundo} requisições por segundo, uma para cada transação. */
+    /**
+     * Laço aberto: {@code taxaPorSegundo} requisições por segundo, uma para cada transação.
+     *
+     * @param nome           nome da fase
+     * @param transacoes     transações, já gravadas no grafo
+     * @param taxaPorSegundo taxa de envio
+     * @return as amostras da fase, depois de todas as respostas
+     * @throws IllegalArgumentException se a taxa não for positiva
+     */
     public ResultadoFase taxaFixa(String nome, List<TransacaoSimulada> transacoes, int taxaPorSegundo) {
         if (taxaPorSegundo <= 0) {
             throw new IllegalArgumentException("taxaPorSegundo deve ser positiva");
@@ -67,7 +99,15 @@ public final class ExecutorCarga {
         return new ResultadoFase(nome, taxaPorSegundo + " req/s, laço aberto", new ArrayList<>(amostras), duracao);
     }
 
-    /** Laço fechado: {@code clientes} threads dividem as transações, uma requisição por vez cada. */
+    /**
+     * Laço fechado: {@code clientes} threads dividem as transações, uma requisição por vez cada.
+     *
+     * @param nome       nome da fase
+     * @param transacoes transações, já gravadas no grafo
+     * @param clientes   número de threads
+     * @return as amostras da fase, depois de todas as respostas
+     * @throws IllegalArgumentException se {@code clientes} não for positivo
+     */
     public ResultadoFase concorrenciaFixa(String nome, List<TransacaoSimulada> transacoes, int clientes) {
         if (clientes <= 0) {
             throw new IllegalArgumentException("clientes deve ser positivo");

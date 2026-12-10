@@ -58,13 +58,23 @@ public final class Reprocessador implements AutoCloseable {
     private ScheduledExecutorService agendador;
     private boolean fechado;
 
-    /** Resultado de um ciclo. {@code executado} é falso se outro ciclo já estava em andamento. */
+    /**
+     * Resultado de um ciclo. {@code executado} é falso se outro ciclo já estava em andamento.
+     *
+     * @param executado     se o ciclo rodou
+     * @param reprocessados dead letters marcadas como {@code REPROCESSADO}
+     * @param falhas        reprocessos que falharam neste ciclo
+     */
     public record Resumo(boolean executado, int reprocessados, int falhas) {
     }
 
     /**
-     * @param camel            contexto com a rota {@value EscutaRedis#DESTINO}
+     * Reprocessador ainda não agendado; o agendamento começa em {@link #iniciar(Duration)}.
+     *
+     * @param repositorio      dead letters a reprocessar
+     * @param camel           contexto com a rota {@value EscutaRedis#DESTINO}
      * @param limiteReprocesso reprocessos com falha antes de virar {@code ABANDONADO}
+     * @throws IllegalArgumentException se {@code limiteReprocesso} for menor que 1
      */
     public Reprocessador(RepositorioDeadLetter repositorio, CamelContext camel, int limiteReprocesso) {
         this(repositorio, Objects.requireNonNull(camel, "camel").createProducerTemplate(), limiteReprocesso);
@@ -80,7 +90,13 @@ public final class Reprocessador implements AutoCloseable {
         this.limiteReprocesso = limiteReprocesso;
     }
 
-    /** Agenda um ciclo imediato e depois um a cada {@code intervalo} (contado do fim do anterior). */
+    /**
+     * Agenda um ciclo imediato e depois um a cada {@code intervalo} (contado do fim do anterior).
+     *
+     * @param intervalo intervalo entre ciclos; deve ser positivo
+     * @throws IllegalStateException    se já foi iniciado ou fechado
+     * @throws IllegalArgumentException se {@code intervalo} não for positivo
+     */
     public synchronized void iniciar(Duration intervalo) {
         Objects.requireNonNull(intervalo, "intervalo");
         if (fechado) {
@@ -111,7 +127,11 @@ public final class Reprocessador implements AutoCloseable {
         }
     }
 
-    /** Um ciclo: reenvia até {@value #LOTE} pendentes, da mais antiga para a mais nova. */
+    /**
+     * Um ciclo: reenvia até {@value #LOTE} pendentes, da mais antiga para a mais nova.
+     *
+     * @return o resumo do ciclo; {@code executado} falso se outro ciclo estava em andamento
+     */
     public Resumo reprocessarPendentes() {
         if (!emAndamento.tryLock()) {
             LOG.log(System.Logger.Level.DEBUG, "Reprocessamento já em andamento; ciclo ignorado");

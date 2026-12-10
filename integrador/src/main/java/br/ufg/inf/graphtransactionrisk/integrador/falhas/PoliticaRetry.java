@@ -15,6 +15,12 @@ public final class PoliticaRetry implements Predicate {
 
     private final int retryMax;
 
+    /**
+     * Política com o número máximo de retentativas.
+     *
+     * @param retryMax retentativas depois da primeira tentativa ({@code 0} desliga o retry)
+     * @throws IllegalArgumentException se {@code retryMax} for negativo
+     */
     public PoliticaRetry(int retryMax) {
         if (retryMax < 0) {
             throw new IllegalArgumentException("retryMax deve ser ≥ 0: " + retryMax);

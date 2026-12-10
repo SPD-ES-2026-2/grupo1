@@ -10,6 +10,7 @@ import java.util.UUID;
 /** {@code account.created/updated/deleted} da API → linha de {@code account}; titular em {@code customerId}. */
 public final class TradutorApiAccount extends TradutorApiEntidade<Account> {
 
+    /** Aceita {@code account.created}, {@code account.updated} e {@code account.deleted}. */
     public TradutorApiAccount() {
         super("Account", "account.created", "account.updated", "account.deleted");
     }

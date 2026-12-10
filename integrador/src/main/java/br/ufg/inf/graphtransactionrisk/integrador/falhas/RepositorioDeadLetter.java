@@ -11,19 +11,33 @@ public interface RepositorioDeadLetter {
     /**
      * Grava uma dead letter nova.
      *
+     * @param nova dados da dead letter
      * @return o {@code id} gerado
      */
     long registrar(DeadLetter.Nova nova);
 
-    /** Até {@code limite} dead letters {@link StatusDeadLetter#PENDENTE}, da mais antiga para a mais nova. */
+    /**
+     * Até {@code limite} dead letters {@link StatusDeadLetter#PENDENTE}, da mais antiga para a mais nova.
+     *
+     * @param limite quantidade máxima
+     * @return as pendentes, da mais antiga para a mais nova
+     */
     List<DeadLetter> pendentes(int limite);
 
-    /** Marca como {@link StatusDeadLetter#REPROCESSADO}. */
+    /**
+     * Marca como {@link StatusDeadLetter#REPROCESSADO}.
+     *
+     * @param id id da dead letter
+     */
     void marcarReprocessado(long id);
 
     /**
      * Registra mais um reprocesso que falhou: incrementa {@code reprocessos}, guarda o erro e passa
      * ao {@code status} indicado ({@code PENDENTE}, {@code INVALIDO} ou {@code ABANDONADO}).
+     *
+     * @param id     id da dead letter
+     * @param status novo status
+     * @param erro   descrição da falha deste reprocesso
      */
     void registrarFalhaReprocesso(long id, StatusDeadLetter status, String erro);
 }

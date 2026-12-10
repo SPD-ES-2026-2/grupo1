@@ -11,10 +11,11 @@ import java.util.UUID;
  * {@code transaction.created} da API → linha de {@code transaction}. Só criação: não existe
  * {@code transaction.updated}. {@code deviceId} é opcional; {@code card_id} e {@code merchant_id}
  * ficam nulos (o modelo canônico não os tem). {@code transaction.decided} ({@code RiskDecision}) não
- * é deste tradutor (issue #38).
+ * é deste tradutor: é do {@link TradutorApiRiskDecision}.
  */
 public final class TradutorApiTransaction extends TradutorApiEntidade<Transaction> {
 
+    /** Aceita só {@code transaction.created}. */
     public TradutorApiTransaction() {
         super("Transaction", "transaction.created", null, null);
     }

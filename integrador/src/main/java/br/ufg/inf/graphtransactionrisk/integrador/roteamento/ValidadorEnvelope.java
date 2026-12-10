@@ -19,9 +19,13 @@ import org.apache.camel.Processor;
  */
 public class ValidadorEnvelope implements Processor {
 
+    /** Header com o {@code eventId} do envelope, em texto. */
     public static final String HEADER_EVENT_ID = "eventId";
+    /** Header com o {@code entityType}, usado pelo Message Router das rotas. */
     public static final String HEADER_ENTITY_TYPE = "entityType";
+    /** Header com o {@code eventType}. */
     public static final String HEADER_EVENT_TYPE = "eventType";
+    /** Propriedade da troca com o JSON exatamente como chegou, gravado na dead-letter em caso de falha. */
     public static final String PROPRIEDADE_JSON = "jsonOriginal";
 
     @Override
@@ -36,7 +40,14 @@ public class ValidadorEnvelope implements Processor {
         mensagem.setBody(evento);
     }
 
-    /** JSON → envelope validado. */
+    /**
+     * JSON → envelope validado.
+     *
+     * @param json corpo recebido do Redis
+     * @return o envelope, com {@code schemaVersion} igual a {@value CrudOperation#SCHEMA_VERSION}
+     * @throws EventoInvalidoException se o corpo estiver vazio, não for um envelope válido ou tiver
+     *                                 outra {@code schemaVersion}
+     */
     public static CrudOperation converter(String json) {
         if (json == null || json.isBlank()) {
             throw new EventoInvalidoException("corpo vazio", json);

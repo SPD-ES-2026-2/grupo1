@@ -8,10 +8,12 @@ import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.TRA
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.cliente;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.clienteSemEndereco;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.conta;
+import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.decisao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.dispositivo;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.transacao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.uso;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,6 +42,7 @@ import br.ufg.inf.graphtransactionrisk.integrador.falhas.StatusDeadLetter;
 import br.ufg.inf.graphtransactionrisk.integrador.idempotencia.RepositorioEventosProcessadosEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.neo4j.EscritorNeo4j;
+import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritaNegocio;
 import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritorNegocio;
 import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritorNegocioEmMemoria;
 import br.ufg.inf.graphtransactionrisk.integrador.postgres.NegocioException;
@@ -59,6 +62,7 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -386,9 +390,17 @@ class RotaNeoParaPgTest {
     static Stream<Arguments> invalidos() {
         String valido = JsonEventos.paraJson(api("customer.created", "Customer", CLIENTE, cliente(), T1));
         return Stream.of(
-                Arguments.of("RiskDecision sem tradutor (issue #38)", JsonEventos.paraJson(CrudOperation.daApi(
-                        "transaction.decided", "RiskDecision", TRANSACAO.toString(), UUID.randomUUID(),
-                        Map.of("score", 70, "decision", "BLOQUEAR")))),
+                Arguments.of("entityType sem tradutor (Card)", JsonEventos.paraJson(CrudOperation.daApi(
+                        "card.created", "Card", UUID.randomUUID().toString(), UUID.randomUUID(),
+                        Map.of("number", "4111")))),
+                Arguments.of("transaction.decided com score fora de 0–100", JsonEventos.paraJson(
+                        api("transaction.decided", "RiskDecision", TRANSACAO, decisao(101, "BLOQUEAR", T1, null), T1))),
+                Arguments.of("transaction.decided com decision inválida", JsonEventos.paraJson(
+                        api("transaction.decided", "RiskDecision", TRANSACAO, decisao(70, "NEGAR", T1, null), T1))),
+                Arguments.of("transaction.decided sem evaluatedAt", JsonEventos.paraJson(api("transaction.decided",
+                        "RiskDecision", TRANSACAO, Map.of("score", 70, "decision", "BLOQUEAR"), T1))),
+                Arguments.of("RiskDecision com eventType de outra rota", JsonEventos.paraJson(
+                        api("transaction.reviewed", "RiskDecision", TRANSACAO, decisao(70, "BLOQUEAR", T1, null), T1))),
                 Arguments.of("JSON malformado", "{malformado"),
                 Arguments.of("schemaVersion 2", valido.replace("\"schemaVersion\":1", "\"schemaVersion\":2")),
                 Arguments.of("evento do desktop no canal da API", JsonEventos.paraJson(CrudOperation.doDesktop(
@@ -417,6 +429,141 @@ class RotaNeoParaPgTest {
         rotasNoAr();
 
         assertEquals("APLICADO", resultado(enviar(api("device.created", "Device", DISPOSITIVO, dispositivo(), T1))));
+    }
+
+    // --- decisão de risco (transaction.decided) ---
+
+    private static final Instant AVALIADA = Instant.parse("2026-11-27T15:12:00Z");
+
+    private void criarTransacao() {
+        criarCadastroCompleto();
+        assertEquals("APLICADO", resultado(enviar(api("transaction.created", "Transaction", TRANSACAO,
+                transacao(CONTA_A, CONTA_B, DISPOSITIVO), T1))));
+        reset(neo4j);
+    }
+
+    private static CrudOperation decidida(int score, String decisao, Instant avaliadaEm, List<String> regras) {
+        return api("transaction.decided", "RiskDecision", TRANSACAO, decisao(score, decisao, avaliadaEm, regras),
+                avaliadaEm.plusMillis(50));
+    }
+
+    @Test
+    void decisao_nova_e_gravada_registrada_e_nao_toca_o_neo4j() {
+        criarTransacao();
+        negocio.cadastrarRegras("VALOR_ALTO", "CICLO");
+        CrudOperation evento = decidida(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO", "CICLO"));
+
+        Exchange troca = enviar(evento);
+
+        assertNull(troca.getException());
+        assertEquals("APLICADO", resultado(troca));
+        assertEquals(Map.of("score", 70, "decision", "BLOQUEAR", "evaluated_at", AVALIADA), negocio.decisao(TRANSACAO));
+        assertEquals(List.of("VALOR_ALTO", "CICLO"), negocio.regrasDaDecisao(TRANSACAO));
+        assertEquals(T1, negocio.mapeamento(TRANSACAO).lastOccurredAt(), "last_occurred_at da transação não muda");
+        verify(neo4j, never()).gravarPgId(anyString(), any(), anyLong());
+        verify(neo4j, never()).escrever(anyList());
+        assertTrue(processados.registrados().contains(evento.eventId()));
+        assertTrue(dlq.repositorio.todas().isEmpty());
+    }
+
+    @Test
+    void decisao_repetida_nao_duplica_e_a_mais_antiga_e_descartada() {
+        criarTransacao();
+        negocio.cadastrarRegras("VALOR_ALTO", "CICLO", "VELOCIDADE");
+        CrudOperation primeira = decidida(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO", "CICLO"));
+        enviar(primeira);
+
+        assertEquals("DUPLICADO", resultado(enviar(primeira)), "mesmo eventId");
+        assertEquals("OBSOLETO", resultado(enviar(decidida(10, "APROVAR", AVALIADA, List.of()))),
+                "mesmo evaluatedAt, outro eventId");
+        assertEquals("OBSOLETO", resultado(enviar(decidida(25, "APROVAR", AVALIADA.minusSeconds(1),
+                List.of("VELOCIDADE")))), "avaliação mais antiga");
+        assertEquals(70, negocio.decisao(TRANSACAO).get("score"));
+        assertEquals(List.of("VALOR_ALTO", "CICLO"), negocio.regrasDaDecisao(TRANSACAO));
+
+        assertEquals("APLICADO", resultado(enviar(decidida(25, "APROVAR", AVALIADA.plusSeconds(1),
+                List.of("VELOCIDADE")))), "avaliação mais recente vence");
+        assertEquals("APROVAR", negocio.decisao(TRANSACAO).get("decision"));
+        assertEquals(List.of("VELOCIDADE"), negocio.regrasDaDecisao(TRANSACAO), "regras regravadas");
+        verify(neo4j, never()).gravarPgId(anyString(), any(), anyLong());
+        assertTrue(dlq.repositorio.todas().isEmpty());
+    }
+
+    @Test
+    void decisao_antes_da_transacao_tenta_de_novo_vai_para_a_dlq_pendente_e_converge() {
+        negocio.cadastrarRegras("VALOR_ALTO");
+        CrudOperation evento = decidida(30, "APROVAR", AVALIADA, List.of("VALOR_ALTO"));
+
+        Exchange troca = enviar(evento);
+
+        assertNull(troca.getException());
+        assertEquals(1 + FalhasParaTeste.SEM_ATRASO.retryMax(), negocio.recebidas().size(), "1 tentativa + retries");
+        DeadLetter dl = dlq.repositorio.todas().get(0);
+        assertEquals(StatusDeadLetter.PENDENTE, dl.status());
+        assertTrue(dl.erro().contains("EntidadeNaoSincronizadaException") && dl.erro().contains(TRANSACAO.toString()),
+                dl.erro());
+        assertTrue(processados.registrados().isEmpty());
+        rotasNoAr();
+
+        criarTransacao();
+        try (Reprocessador reprocessador = new Reprocessador(dlq.repositorio, camel, 10)) {
+            assertEquals(1, reprocessador.reprocessarPendentes().reprocessados());
+        }
+
+        assertEquals(StatusDeadLetter.REPROCESSADO, dlq.repositorio.linha(dl.id()).status());
+        assertEquals("APROVAR", negocio.decisao(TRANSACAO).get("decision"));
+        assertTrue(processados.registrados().contains(evento.eventId()));
+    }
+
+    @Test
+    void regra_fora_do_catalogo_vai_para_a_dlq_pendente_sem_retry_e_sem_escrita_parcial() {
+        criarTransacao();
+        negocio.cadastrarRegras("VALOR_ALTO");
+        int antes = negocio.recebidas().size();
+        CrudOperation evento = decidida(70, "BLOQUEAR", AVALIADA, List.of("VALOR_ALTO", "REGRA_NOVA"));
+
+        enviar(evento);
+
+        assertEquals(antes + 1, negocio.recebidas().size(), "SemRetry: uma tentativa só");
+        DeadLetter dl = dlq.repositorio.todas().get(0);
+        assertEquals(StatusDeadLetter.PENDENTE, dl.status());
+        assertEquals(1, dl.tentativas());
+        assertTrue(dl.erro().contains("RegraDesconhecidaException") && dl.erro().contains("REGRA_NOVA"), dl.erro());
+        assertNull(negocio.decisao(TRANSACAO), "nem a decisão nem as ligações");
+        assertNull(negocio.regrasDaDecisao(TRANSACAO));
+        assertFalse(processados.registrados().contains(evento.eventId()));
+
+        negocio.cadastrarRegras("REGRA_NOVA");
+        try (Reprocessador reprocessador = new Reprocessador(dlq.repositorio, camel, 10)) {
+            assertEquals(1, reprocessador.reprocessarPendentes().reprocessados());
+        }
+        assertEquals(StatusDeadLetter.REPROCESSADO, dlq.repositorio.linha(dl.id()).status());
+        assertEquals(List.of("VALOR_ALTO", "REGRA_NOVA"), negocio.regrasDaDecisao(TRANSACAO));
+    }
+
+    @Test
+    void tempo_esgotado_nao_e_regra_do_catalogo_e_a_decisao_e_gravada() {
+        criarTransacao();
+        negocio.cadastrarRegras("VALOR_ALTO");
+
+        Exchange troca = enviar(decidida(40, "REVISAR", AVALIADA, List.of("VALOR_ALTO", "TEMPO_ESGOTADO")));
+
+        assertEquals("APLICADO", resultado(troca));
+        assertEquals("REVISAR", negocio.decisao(TRANSACAO).get("decision"));
+        assertEquals(List.of("VALOR_ALTO"), negocio.regrasDaDecisao(TRANSACAO));
+        assertTrue(dlq.repositorio.todas().isEmpty());
+    }
+
+    @Test
+    void completador_nunca_grava_pg_id_de_risk_decision_mesmo_com_pg_id_conhecido() {
+        Exchange troca = new DefaultExchange(camel);
+        troca.getMessage().setBody(new EscritaNegocio(EscritaNegocio.RISK_DECISION, EscritaNegocio.Acao.INSERIR,
+                TRANSACAO, T1, Map.of(), Map.of(), null, List.of()));
+        troca.setProperty(AplicadorEscritaNegocio.PROPRIEDADE_PG_ID, 99L);
+
+        new CompletadorPgId(neo4j).process(troca);
+
+        verify(neo4j, never()).gravarPgId(anyString(), any(), anyLong());
     }
 
     @Test

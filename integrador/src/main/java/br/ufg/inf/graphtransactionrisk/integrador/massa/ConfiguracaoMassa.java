@@ -7,12 +7,32 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Conexões da carga de demonstração, lidas do ambiente ou do arquivo {@code .env} (procurado a partir
- * da pasta atual para cima), com os mesmos nomes de variáveis do {@code .env.example}.
+ * Conexões com os bancos, lidas do ambiente ou do arquivo {@code .env} (procurado a partir
+ * da pasta atual para cima; vale o primeiro encontrado), com os mesmos nomes de variáveis do
+ * {@code .env.example}, mais {@code POSTGRES_HOST} e {@code NEO4J_HOST}. A variável de ambiente tem
+ * precedência sobre o {@code .env}. Usada pela carga de demonstração, pelo {@code IntegradorMain} e
+ * pelo simulador de latência.
+ *
+ * @param pgUrl        URL JDBC do PostgreSQL
+ * @param pgUsuario    usuário do PostgreSQL
+ * @param pgSenha      senha do PostgreSQL
+ * @param neo4jUri     endereço Bolt do Neo4j
+ * @param neo4jUsuario usuário do Neo4j
+ * @param neo4jSenha   senha do Neo4j
  */
 public record ConfiguracaoMassa(String pgUrl, String pgUsuario, String pgSenha,
                                 String neo4jUri, String neo4jUsuario, String neo4jSenha) {
 
+    /**
+     * Lê as conexões dos dois bancos. Padrões: {@code POSTGRES_HOST} {@code localhost},
+     * {@code POSTGRES_PORT} {@code 5432}, {@code POSTGRES_DB} {@code risco}, {@code POSTGRES_USER}
+     * {@code risco}, {@code NEO4J_HOST} {@code localhost}, {@code NEO4J_BOLT_PORT} {@code 7687} e
+     * {@code NEO4J_USER} {@code neo4j}.
+     *
+     * @return a configuração
+     * @throws IllegalStateException se faltar {@code POSTGRES_PASSWORD} ou {@code NEO4J_PASSWORD}, ou se
+     *                               o {@code .env} encontrado não puder ser lido
+     */
     public static ConfiguracaoMassa carregar() {
         Map<String, String> arquivo = lerArquivoEnv();
         String pgSenha = valor("POSTGRES_PASSWORD", arquivo, null);
@@ -32,6 +52,9 @@ public record ConfiguracaoMassa(String pgUrl, String pgUsuario, String pgSenha,
     /**
      * Só as conexões do Neo4j (os campos do PostgreSQL ficam nulos), para quem não usa o PostgreSQL,
      * como o simulador de latência. Exige apenas {@code NEO4J_PASSWORD}.
+     *
+     * @return a configuração, com {@code pgUrl}, {@code pgUsuario} e {@code pgSenha} nulos
+     * @throws IllegalStateException se faltar {@code NEO4J_PASSWORD}
      */
     public static ConfiguracaoMassa carregarSoNeo4j() {
         Map<String, String> arquivo = lerArquivoEnv();
@@ -44,7 +67,13 @@ public record ConfiguracaoMassa(String pgUrl, String pgUsuario, String pgSenha,
         return new ConfiguracaoMassa(null, null, null, neoUri, valor("NEO4J_USER", arquivo, "neo4j"), neoSenha);
     }
 
-    /** Valor de {@code chave} no ambiente ou no {@code .env}, ou {@code padrao}. */
+    /**
+     * Valor de {@code chave} no ambiente ou no {@code .env}, ou {@code padrao}.
+     *
+     * @param chave  nome da variável
+     * @param padrao valor quando a variável não existe (no ambiente, em branco conta como ausente)
+     * @return o valor encontrado, ou {@code padrao}
+     */
     public static String variavel(String chave, String padrao) {
         return valor(chave, lerArquivoEnv(), padrao);
     }

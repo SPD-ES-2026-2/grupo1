@@ -144,8 +144,8 @@ class RotaRoteamentoTest {
     @Test
     void canal_da_api_nao_chega_aos_tradutores_do_desktop() {
         // esta rota foi montada sem tradutores da API: o evento de spd.neo.events é inválido
-        String daApi = JsonEventos.paraJson(CrudOperation.daApi("transaction.decided", "RiskDecision",
-                UUID.randomUUID().toString(), UUID.randomUUID(), Map.of("score", 70, "decision", "BLOQUEAR")));
+        String daApi = JsonEventos.paraJson(CrudOperation.daApi("card.created", "Card",
+                UUID.randomUUID().toString(), UUID.randomUUID(), Map.of("number", "4111")));
 
         Exchange troca = enviar(Canais.NEO_EVENTS, daApi);
 
@@ -153,7 +153,7 @@ class RotaRoteamentoTest {
         verify(escritor, never()).escrever(anyList());
         assertTrue(ids.criados.isEmpty());
         assertEquals(StatusDeadLetter.INVALIDO, dlq.repositorio.todas().get(0).status());
-        assertTrue(dlq.repositorio.todas().get(0).erro().contains("RiskDecision sem tradutor"),
+        assertTrue(dlq.repositorio.todas().get(0).erro().contains("Card sem tradutor"),
                 dlq.repositorio.todas().get(0).erro());
     }
 

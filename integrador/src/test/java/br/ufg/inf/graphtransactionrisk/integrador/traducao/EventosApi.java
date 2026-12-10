@@ -3,6 +3,7 @@ package br.ufg.inf.graphtransactionrisk.integrador.traducao;
 import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -73,6 +74,16 @@ public final class EventosApi {
                 "timestamp", "2026-11-27T15:11:58Z", "channel", "app");
         if (dispositivo != null) {
             dados.put("deviceId", dispositivo.toString());
+        }
+        return dados;
+    }
+
+    /** {@code payload.data} de {@code transaction.decided}; {@code rules} só entra se não for nulo. */
+    public static Map<String, Object> decisao(int score, String decisao, Instant avaliadaEm, List<String> regras) {
+        Map<String, Object> dados = Eventos.dados("score", score, "decision", decisao,
+                "evaluatedAt", avaliadaEm.toString());
+        if (regras != null) {
+            dados.put("rules", regras);
         }
         return dados;
     }

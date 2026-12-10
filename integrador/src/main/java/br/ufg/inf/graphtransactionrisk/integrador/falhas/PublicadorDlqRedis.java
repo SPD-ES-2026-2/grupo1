@@ -33,6 +33,11 @@ public final class PublicadorDlqRedis implements PublicadorDlq, AutoCloseable {
     private StatefulRedisConnection<String, String> conexao;
     private boolean fechado;
 
+    /**
+     * Publicador ainda sem conexão; a primeira é aberta na primeira publicação.
+     *
+     * @param uri endereço do Redis
+     */
     public PublicadorDlqRedis(RedisURI uri) {
         this(criarCliente(), uri, Canais.DLQ);
     }
