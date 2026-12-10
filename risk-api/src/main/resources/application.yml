@@ -7,5 +7,8 @@ spring:
       username: ${NEO4J_USER:neo4j}
       password: ${NEO4J_PASSWORD:}
 
+redis:
+  uri: ${REDIS_URI:redis://localhost:6379}
+
 server:
   port: ${API_PORT:8080}

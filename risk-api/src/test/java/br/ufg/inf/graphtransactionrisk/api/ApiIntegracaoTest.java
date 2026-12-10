@@ -10,6 +10,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
+import br.ufg.inf.graphtransactionrisk.common.publicador.PublicadorRedis;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +23,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.neo4j.core.Neo4jClient;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
@@ -43,6 +51,9 @@ class ApiIntegracaoTest {
 
     @Autowired
     private Neo4jClient neo4j;
+
+    @MockitoBean
+    private PublicadorRedis publicador;
 
     @BeforeEach
     void limpar() {
@@ -170,5 +181,33 @@ class ApiIntegracaoTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[?(@.conta=='a1')].titular").value("Ana"));
+    }
+
+    @Test
+    void avaliacaoDeTransacaoDoGrafoPublicaADecisao() throws Exception {
+        String id = "9b2f5c1e-6a3d-4e8b-a1c7-2d4f8e0b1a33";
+        popularGrafo();
+        neo4j.query("MATCH (t:Transaction {id: 't1'}) SET t.id = $id").bind(id).to("id").run();
+
+        avaliar("{\"id\":\"" + id + "\",\"contaOrigemId\":\"a1\",\"contaDestinoId\":\"a2\",\"valor\":9000,"
+                + "\"dispositivoId\":\"d1\"}").andExpect(status().isOk());
+
+        ArgumentCaptor<CrudOperation> captor = ArgumentCaptor.forClass(CrudOperation.class);
+        verify(publicador).publicar(captor.capture());
+        CrudOperation e = captor.getValue();
+        assertEquals("transaction.decided", e.eventType());
+        assertEquals(id, e.payload().canonicalId());
+        assertEquals(50, e.payload().data().get("score"));
+        assertEquals("REVISAR", e.payload().data().get("decision"));
+    }
+
+    @Test
+    void avaliacaoDeTransacaoForaDoGrafoNaoPublica() throws Exception {
+        popularGrafo();
+
+        avaliar("{\"id\":\"9b2f5c1e-6a3d-4e8b-a1c7-2d4f8e0b1a33\",\"contaOrigemId\":\"a1\","
+                + "\"contaDestinoId\":\"a2\",\"valor\":10}").andExpect(status().isOk());
+
+        verify(publicador, never()).publicar(any());
     }
 }
