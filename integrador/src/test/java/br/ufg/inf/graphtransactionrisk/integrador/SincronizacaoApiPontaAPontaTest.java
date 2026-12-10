@@ -7,10 +7,12 @@ import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.DIS
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.TRANSACAO;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.cliente;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.conta;
+import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.decisao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.dispositivo;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.transacao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.EventosApi.uso;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -52,7 +54,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * ({@link ServicosContainers}). Como a risk-api ainda não publica em {@code spd.neo.events}, o teste
  * faz o papel dela: cria o nó no Neo4j (com o UUID e sem {@code pgId}) e publica o evento com um
  * {@code PublicadorRedis}. O integrador é montado como em produção ({@link IntegradorMain#montar}).
- * Cada teste parte de bancos vazios. Sem Docker, os testes são ignorados.
+ * Cada teste parte de bancos vazios; nos de decisão de risco, o próprio teste cadastra as linhas de
+ * {@code risk_rule} que usa. Sem Docker, os testes são ignorados.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class SincronizacaoApiPontaAPontaTest {
@@ -228,6 +231,117 @@ class SincronizacaoApiPontaAPontaTest {
         esperarNeo4j("nome atualizado e endereço mantido",
                 "MATCH (c:Customer {pgId: $pgId}) RETURN c.name AS nome, c.addressStreet AS rua", Map.of("pgId", pgId),
                 r -> "Sem endereço no evento".equals(r.get("nome").asString()) && "Rua 10".equals(r.get("rua").asString(null)));
+    }
+
+    // --- decisão de risco (transaction.decided) ---
+
+    private static final Instant AVALIADA = Instant.parse("2026-11-27T15:12:00.250Z");
+
+    /** Cadastro e transação criados pela API, como em produção; devolve o pg_id da transação. */
+    private long criarTransacaoComoAApi() throws Exception {
+        criarNosComoAApi();
+        publicarApi("customer.created", "Customer", CLIENTE, cliente(), T1);
+        publicarApi("account.created", "Account", CONTA_A, conta(CLIENTE, "API-A"), T1);
+        publicarApi("account.created", "Account", CONTA_B, conta(CLIENTE, "API-B"), T1);
+        publicarApi("device.created", "Device", DISPOSITIVO, dispositivo(), T1);
+        publicarApi("transaction.created", "Transaction", TRANSACAO, transacao(CONTA_A, CONTA_B, DISPOSITIVO), T1);
+        esperarPg("transação inserida", "SELECT count(*) FROM \"transaction\"", n -> n == 1);
+        return pgId(TRANSACAO);
+    }
+
+    private void catalogo(String... codigos) throws Exception {
+        try (Connection pg = ServicosContainers.conectarPostgres();
+             PreparedStatement ps = pg.prepareStatement("INSERT INTO risk_rule (code, description, weight) VALUES (?, ?, 10)")) {
+            for (String codigo : codigos) {
+                ps.setString(1, codigo);
+                ps.setString(2, "Regra " + codigo);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private CrudOperation publicarDecisao(int score, String decisao, List<String> regras) throws Exception {
+        return publicarApi("transaction.decided", "RiskDecision", TRANSACAO, decisao(score, decisao, AVALIADA, regras),
+                AVALIADA.plusMillis(50));
+    }
+
+    private Object regrasLigadas(long transacao) throws Exception {
+        return consultar("SELECT string_agg(r.code, ',' ORDER BY r.code) FROM risk_decision_rule l "
+                + "JOIN risk_rule r ON r.id = l.rule_id WHERE l.transaction_id = " + transacao);
+    }
+
+    @Test
+    void decisao_da_api_chega_ao_postgres_com_as_regras_sem_tocar_o_no_nem_ecoar() throws Exception {
+        long transacao = criarTransacaoComoAApi();
+        catalogo("VALOR_ALTO", "CICLO");
+        long mapeamentos = numero("SELECT count(*) FROM integracao.id_mapping");
+
+        CrudOperation decidida = publicarDecisao(70, "BLOQUEAR", List.of("VALOR_ALTO", "CICLO", "TEMPO_ESGOTADO"));
+
+        esperarPg("decisão registrada em processed_event", "SELECT count(*) FROM integracao.processed_event "
+                + "WHERE event_id = '" + decidida.eventId() + "'", n -> n == 1);
+        assertEquals("70|BLOQUEAR", texto("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = "
+                + transacao));
+        assertEquals("CICLO,VALOR_ALTO", regrasLigadas(transacao));
+        assertEquals(mapeamentos, numero("SELECT count(*) FROM integracao.id_mapping"), "decisão sem id_mapping");
+        assertEquals(0, numero("SELECT count(*) FROM integracao.dead_letter"));
+        try (Session s = neo4j.session()) {
+            assertEquals(transacao, s.run("MATCH (t:Transaction {id: $id}) RETURN t.pgId AS pgId",
+                    Map.of("id", TRANSACAO.toString())).single().get("pgId").asLong());
+            assertEquals(0, s.run("MATCH (n:RiskDecision) RETURN count(n) AS n").single().get("n").asLong());
+        }
+
+        // reentrega (mesmo eventId) não duplica; avaliação mais antiga é descartada
+        republicarApi(decidida);
+        CrudOperation antiga = publicarApi("transaction.decided", "RiskDecision", TRANSACAO,
+                decisao(10, "APROVAR", AVALIADA.minusSeconds(60), List.of()), AVALIADA.plusSeconds(1));
+        esperarPg("decisão antiga tratada", "SELECT count(*) FROM integracao.processed_event WHERE event_id = '"
+                + antiga.eventId() + "'", n -> n == 1);
+        assertEquals("70|BLOQUEAR", texto("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = "
+                + transacao));
+        assertEquals(2, numero("SELECT count(*) FROM risk_decision_rule"));
+        assertTrue(ecoNoCanalDoDesktop.isEmpty(), ecoNoCanalDoDesktop.toString());
+    }
+
+    @Test
+    void decisao_antes_da_transacao_vira_dead_letter_pendente_e_converge_quando_a_transacao_chega() throws Exception {
+        catalogo("VALOR_ALTO");
+        CrudOperation decidida = publicarDecisao(30, "APROVAR", List.of("VALOR_ALTO"));
+
+        esperarPg("dead letter PENDENTE da decisão", "SELECT count(*) FROM integracao.dead_letter WHERE status = "
+                + "'PENDENTE' AND event_id = '" + decidida.eventId() + "'", n -> n == 1);
+        assertTrue(texto("SELECT erro FROM integracao.dead_letter").contains("EntidadeNaoSincronizadaException"));
+        assertEquals(0, numero("SELECT count(*) FROM risk_decision"));
+
+        long transacao = criarTransacaoComoAApi();
+        assertEquals(1, reprocessador.reprocessarPendentes().reprocessados());
+
+        assertEquals("REPROCESSADO", texto("SELECT status FROM integracao.dead_letter"));
+        assertEquals("30|APROVAR", texto("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = "
+                + transacao));
+        assertEquals("VALOR_ALTO", regrasLigadas(transacao));
+    }
+
+    @Test
+    void decisao_com_regra_fora_do_catalogo_fica_pendente_e_converge_depois_do_cadastro_da_regra() throws Exception {
+        long transacao = criarTransacaoComoAApi();
+        catalogo("VALOR_ALTO");
+        CrudOperation decidida = publicarDecisao(55, "REVISAR", List.of("VALOR_ALTO", "REGRA_NOVA"));
+
+        esperarPg("dead letter PENDENTE da decisão", "SELECT count(*) FROM integracao.dead_letter WHERE status = "
+                + "'PENDENTE' AND event_id = '" + decidida.eventId() + "'", n -> n == 1);
+        assertTrue(texto("SELECT erro FROM integracao.dead_letter").contains("REGRA_NOVA"));
+        assertEquals(1, numero("SELECT tentativas FROM integracao.dead_letter"), "sem retry");
+        assertEquals(0, numero("SELECT count(*) FROM risk_decision"), "nada gravado");
+        assertNull(regrasLigadas(transacao));
+
+        catalogo("REGRA_NOVA");
+        assertEquals(1, reprocessador.reprocessarPendentes().reprocessados());
+
+        assertEquals("REPROCESSADO", texto("SELECT status FROM integracao.dead_letter"));
+        assertEquals("55|REVISAR", texto("SELECT score || '|' || decision FROM risk_decision WHERE transaction_id = "
+                + transacao));
+        assertEquals("REGRA_NOVA,VALOR_ALTO", regrasLigadas(transacao));
     }
 
     /** O que a API faria antes de publicar: grava os nós com o UUID que gerou, sem pgId. */

@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.ufg.inf.graphtransactionrisk.integrador.falhas.SemRetry;
 import br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIds.ResultadoAplicacao;
 import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritaNegocio.Acao;
 import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritaNegocio.Referencia;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -65,5 +69,36 @@ class EscritaNegocioTest {
                 new SQLException("duplicate key", "23505"));
         assertEquals("23505", restricao.sqlState());
         assertEquals("x", new NegocioException("x").getMessage());
+    }
+
+    @Test
+    void regras_sao_opcionais_copiadas_e_o_construtor_antigo_as_deixa_vazias() {
+        List<String> regras = new ArrayList<>(List.of("CICLO"));
+        EscritaNegocio decisao = new EscritaNegocio(EscritaNegocio.RISK_DECISION, Acao.INSERIR, ID, T,
+                Map.of("score", 40), Map.of("transaction_id", new Referencia("Transaction", ID)), null, regras);
+        regras.add("VALOR_ALTO");
+
+        assertEquals(List.of("CICLO"), decisao.regras(), "cópia defensiva");
+        assertThrows(UnsupportedOperationException.class, () -> decisao.regras().add("X"));
+        assertEquals(List.of(), new EscritaNegocio("Device", Acao.INSERIR, ID, T, null, null, null).regras());
+        assertEquals(List.of(), new EscritaNegocio("Device", Acao.INSERIR, ID, T, null, null, null, null).regras());
+        assertEquals(new EscritaNegocio("Device", Acao.INSERIR, ID, T, null, null, null),
+                new EscritaNegocio("Device", Acao.INSERIR, ID, T, null, null, null, List.of()));
+        assertThrows(NullPointerException.class, () -> new EscritaNegocio("RiskDecision", Acao.INSERIR, ID, T,
+                null, null, null, Arrays.asList("CICLO", null)));
+        assertThrows(IllegalArgumentException.class, () -> new EscritaNegocio(EscritaNegocio.RISK_DECISION,
+                Acao.INSERIR, null, T, null, null, null, null), "a decisão precisa do UUID da transação");
+    }
+
+    @Test
+    void regra_desconhecida_e_sem_retry_e_guarda_os_codigos() {
+        RegraDesconhecidaException erro = new RegraDesconhecidaException(ID, List.of("NOVA", "OUTRA"));
+
+        assertEquals(ID, erro.transactionId());
+        assertEquals(List.of("NOVA", "OUTRA"), erro.codigos());
+        assertTrue(erro.getMessage().contains("[NOVA, OUTRA]") && erro.getMessage().contains(ID.toString()),
+                erro.getMessage());
+        assertTrue(erro instanceof SemRetry);
+        assertTrue(erro instanceof NegocioException);
     }
 }

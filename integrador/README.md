@@ -44,7 +44,7 @@ flowchart LR
 | | `Device` | `device.created`, `device.updated`, `device.deleted` |
 | | `AccountDevice` | `account_device.linked`, `account_device.unlinked` |
 | | `Transaction` | `transaction.created` |
-| `spd.neo.events` | `RiskDecision` | `transaction.decided`: **ainda não tratado**; vai para a DLQ como `INVALIDO` (pendente, issue #87) |
+| `spd.neo.events` | `RiskDecision` | `transaction.decided`: upsert em `risk_decision` e regravação de `risk_decision_rule` (issue #87) |
 
 Qualquer outro `entityType`, ou `eventType` que o tradutor não aceita, também vira `INVALIDO`.
 
@@ -58,7 +58,7 @@ Pacotes em `br.ufg.inf.graphtransactionrisk.integrador`:
 | `entrada` | Assinatura dos canais Redis e entrega ao Camel, numa única thread | `EscutaRedis` |
 | `roteamento` | Rotas Camel: validação do envelope, roteamento por canal e por entidade, idempotência, retry e DLQ | `RotaRoteamento`, `ValidadorEnvelope`, `EscritaPlanejada`, `EventoInvalidoException` |
 | `traducao` | Message Translators dos dois sentidos: evento → canônico → comandos Cypher ou escrita no PostgreSQL | `Tradutor`, `TradutorApi`, `Tradutores`, `Tradutor*`, `TradutorApi*`, `DadoInvalidoException` |
-| `canonico` | Modelo canônico (records) | `Customer`, `Address`, `Account`, `Device`, `AccountDevice`, `Transaction` |
+| `canonico` | Modelo canônico (records) | `Customer`, `Address`, `Account`, `Device`, `AccountDevice`, `Transaction`, `RiskDecision` |
 | `mapeamento` | `pgId` ↔ UUID e controle de ordem por `last_occurred_at`; cria o schema `integracao` | `MapeadorIds`, `MapeadorIdsJdbc` |
 | `idempotencia` | Eventos já processados (`integracao.processed_event`) | `RepositorioEventosProcessados`, `RepositorioEventosProcessadosJdbc` |
 | `neo4j` | Escrita no Neo4j em uma transação por evento; restrições de unicidade; `pgId` dos nós criados pela API | `EscritorNeo4j`, `ComandoNeo4j` |
@@ -127,18 +127,19 @@ Precisa do Neo4j e da risk-api no ar. Lê `NEO4J_*` (só `NEO4J_PASSWORD` é obr
 ## Garantias
 
 - **Idempotência por `eventId`.** O `eventId` é consultado em `integracao.processed_event` no início de cada rota; evento repetido termina como `DUPLICADO`, sem escrever. O registro só acontece no último passo, depois de a escrita terminar sem erro, então um evento que falhou pode ser reprocessado.
-- **Ordem por `last_occurred_at`.** Para entidades com ID próprio, nos dois sentidos, a escrita só é aplicada se o `occurredAt` do evento for mais recente que o último aplicado (`integracao.id_mapping.last_occurred_at`); senão o evento termina como `OBSOLETO`. A marcação e a escrita formam uma unidade: se a escrita falhar, a marcação é desfeita.
+- **Ordem por `last_occurred_at`.** Para entidades com ID próprio, nos dois sentidos, a escrita só é aplicada se o `occurredAt` do evento for mais recente que o último aplicado (`integracao.id_mapping.last_occurred_at`); senão o evento termina como `OBSOLETO`. A marcação e a escrita formam uma unidade: se a escrita falhar, a marcação é desfeita. A decisão de risco, que não tem linha própria em `id_mapping`, é ordenada por `risk_decision.evaluated_at`.
 - **Ordem de chegada.** A entrega ao Camel é feita por uma única thread, na ordem em que o Redis entregou.
 - **Tudo ou nada por evento.** Os comandos Cypher de um evento rodam em uma única transação do Neo4j; a escrita no PostgreSQL roda em uma única transação JDBC.
 - **Sem eco.** O PostgreSQL é escrito por JDBC, sem passar pelo desktop, e o `pgId` é gravado no Neo4j sem passar pela API. Nenhuma escrita do integrador gera evento de volta.
-- **Retry com backoff.** Falhas transitórias (banco fora do ar, pai ainda não sincronizado) são repetidas com backoff exponencial: com os padrões, 3 retentativas, esperando 200, 400 e 800 ms. Eventos inválidos não são repetidos, nem violações de restrição do PostgreSQL (`SemRetry`).
+- **Retry com backoff.** Falhas transitórias (banco fora do ar, pai ainda não sincronizado) são repetidas com backoff exponencial: com os padrões, 3 retentativas, esperando 200, 400 e 800 ms. Eventos inválidos não são repetidos, nem violações de restrição do PostgreSQL ou decisões de risco com regra fora do catálogo (`SemRetry`).
 - **DLQ persistente.** Esgotadas as tentativas, o evento é gravado em `integracao.dead_letter`, com o JSON original e o erro, e o envelope de falha é publicado em `spd.dlq`. Uma falha na própria DLQ é registrada em log e não derruba a rota nem a escuta.
 - **Reprocessamento.** As dead letters `PENDENTE` são reenviadas pela rota normal na partida e depois a cada `INTEGRADOR_REPROCESSO_INTERVALO_S` (até 100 por ciclo, parando na primeira falha transitória). Viram `REPROCESSADO` em caso de sucesso e `ABANDONADO` depois de `INTEGRADOR_REPROCESSO_LIMITE` falhas.
 
 ## Limitações
 
 - **Ninguém publica nos canais ainda.** O desktop usa o `PublicadorEventosLog` (só registra em log) e a risk-api não publica em `spd.neo.events`. Enquanto isso não mudar, o integrador só recebe eventos publicados pelos testes ou à mão.
-- **Decisões de risco não são sincronizadas.** `transaction.decided` (`RiskDecision`) não tem tradutor e vai para a DLQ como `INVALIDO`. Pendente: issue #87 ("Integrador: decisões de risco (transaction.decided) → PostgreSQL").
+- **Catálogo de regras não é criado pelo integrador.** Uma decisão que cita código sem linha em `risk_rule` (exceto `TEMPO_ESGOTADO`) vai para a DLQ como `PENDENTE` e só é aplicada depois que a regra for cadastrada.
+- **A avaliação mais recente vence.** Uma nova `transaction.decided` da mesma transação, com `evaluatedAt` mais recente, sobrescreve a `decision` que o analista tenha gravado na fila de revisão do desktop.
 - **Redis Pub/Sub não guarda mensagens.** Eventos publicados com o integrador fora do ar, ou desconectado do Redis, se perdem; a DLQ só cobre o que o integrador recebeu. Na partida, se o Redis não responder, o integrador sai em vez de tentar de novo; depois de conectado, o Lettuce reconecta e reassina os canais sozinho.
 - **`spd.dlq` é só publicado.** Nenhum módulo assina esse canal; sem um assinante (como `redis-cli SUBSCRIBE spd.dlq`), a mensagem se perde. O registro persistente é a tabela `integracao.dead_letter`.
 - **O retry bloqueia a thread de entrega.** Enquanto um evento espera o backoff, os seguintes ficam parados (cerca de 5 s no pior caso, com os padrões). Por isso o retry é curto e quedas longas ficam com o reprocessamento.
@@ -149,7 +150,7 @@ Precisa do Neo4j e da risk-api no ar. Lê `NEO4J_*` (só `NEO4J_PASSWORD` é obr
 - **Tabelas de negócio vêm do desktop.** Sem elas, as escritas do sentido API → PostgreSQL falham e os eventos vão para a DLQ como `PENDENTE`.
 - **Dispositivo da transação fora do grafo.** O `devicePgId` de `transaction.created` é convertido em UUID, mas não é gravado no Neo4j: o [modelo do grafo](../docs/modelo-grafo.md) ainda não define o vínculo transação–dispositivo.
 
-Outras limitações (sem circuit breaker, Neo4j travado, evento repetido na entrada) estão em [docs/06-tratamento-falhas.md](../docs/06-tratamento-falhas.md), seção 6.8, e [docs/06-sincronizacao-api-postgres.md](../docs/06-sincronizacao-api-postgres.md), seção 6.7.
+Outras limitações (sem circuit breaker, Neo4j travado, evento repetido na entrada) estão em [docs/06-tratamento-falhas.md](../docs/06-tratamento-falhas.md), seção 6.8, e [docs/06-sincronizacao-api-postgres.md](../docs/06-sincronizacao-api-postgres.md), seção 6.8.
 
 ## Testes
 

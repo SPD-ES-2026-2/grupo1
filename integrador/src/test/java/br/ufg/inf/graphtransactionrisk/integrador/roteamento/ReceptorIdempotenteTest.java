@@ -188,8 +188,8 @@ class ReceptorIdempotenteTest {
     @Test
     void evento_do_canal_da_api_nao_e_registrado() {
         // o mesmo JSON (mesmo eventId) entregue duas vezes
-        String daApi = JsonEventos.paraJson(CrudOperation.daApi("transaction.decided", "RiskDecision",
-                UUID.randomUUID().toString(), UUID.randomUUID(), Map.of("score", 70, "decision", "BLOQUEAR")));
+        String daApi = JsonEventos.paraJson(CrudOperation.daApi("card.created", "Card",
+                UUID.randomUUID().toString(), UUID.randomUUID(), Map.of("number", "4111")));
 
         enviar(Canais.NEO_EVENTS, daApi);
         enviar(Canais.NEO_EVENTS, daApi);

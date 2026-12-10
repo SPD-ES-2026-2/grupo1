@@ -6,9 +6,12 @@ import br.ufg.inf.graphtransactionrisk.integrador.postgres.EscritaNegocio.Refere
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -16,6 +19,12 @@ import java.util.UUID;
  * com {@code last_occurred_at}, pai sem mapeamento → {@link EntidadeNaoSincronizadaException},
  * transação já mapeada é duplicata lógica, {@code AccountDevice} sem controle de ordem. As "linhas"
  * ficam em mapas por entidade. Pode ser configurado para falhar.
+ *
+ * <p>{@code RiskDecision}: transação sem mapeamento → {@link EntidadeNaoSincronizadaException};
+ * upsert por {@code pg_id} da transação só se {@code evaluated_at} for mais recente; códigos fora do
+ * catálogo ({@link #cadastrarRegras}) → {@link RegraDesconhecidaException} sem gravar nada;
+ * {@code TEMPO_ESGOTADO} ignorado na ligação. Sem linha em {@code id_mapping} e com {@code pgId}
+ * nulo no resultado, como no JDBC.
  */
 public class EscritorNegocioEmMemoria implements EscritorNegocio {
 
@@ -26,6 +35,9 @@ public class EscritorNegocioEmMemoria implements EscritorNegocio {
     private final Map<UUID, Mapeamento> mapeamentos = new HashMap<>();
     private final Map<String, Map<Long, Map<String, Object>>> linhas = new HashMap<>();
     private final Map<List<Long>, Map<String, Object>> vinculos = new LinkedHashMap<>();
+    private final Map<Long, Map<String, Object>> decisoes = new LinkedHashMap<>();
+    private final Map<Long, List<String>> regrasDaDecisao = new LinkedHashMap<>();
+    private final Set<String> catalogo = new HashSet<>();
     private final List<EscritaNegocio> recebidas = new ArrayList<>();
     private long proximoId = 100;
     private RuntimeException falha;
@@ -37,12 +49,20 @@ public class EscritorNegocioEmMemoria implements EscritorNegocio {
         this.falhasRestantes = vezes;
     }
 
+    /** Cadastra códigos no "catálogo" ({@code risk_rule}). */
+    public synchronized void cadastrarRegras(String... codigos) {
+        catalogo.addAll(List.of(codigos));
+    }
+
     @Override
     public synchronized Resultado aplicar(EscritaNegocio e) {
         recebidas.add(e);
         if (falhasRestantes > 0) {
             falhasRestantes--;
             throw falha;
+        }
+        if (EscritaNegocio.RISK_DECISION.equals(e.entityType())) {
+            return aplicarDecisao(e);
         }
         if (EscritaNegocio.ACCOUNT_DEVICE.equals(e.entityType())) {
             List<Long> chave = List.of(pai(e, "account_id"), pai(e, "device_id"));
@@ -91,6 +111,24 @@ public class EscritorNegocioEmMemoria implements EscritorNegocio {
         return new Resultado(ResultadoAplicacao.APLICADO, m.pgId());
     }
 
+    private Resultado aplicarDecisao(EscritaNegocio e) {
+        long transacao = pai(e, "transaction_id");
+        Map<String, Object> atual = decisoes.get(transacao);
+        Instant avaliada = (Instant) e.campos().get("evaluated_at");
+        if (atual != null && !((Instant) atual.get("evaluated_at")).isBefore(avaliada)) {
+            return new Resultado(ResultadoAplicacao.OBSOLETO, null);
+        }
+        Set<String> codigos = new LinkedHashSet<>(e.regras());
+        codigos.remove(EscritaNegocio.REGRA_TEMPO_ESGOTADO);
+        List<String> faltantes = codigos.stream().filter(c -> !catalogo.contains(c)).toList();
+        if (!faltantes.isEmpty()) {
+            throw new RegraDesconhecidaException(e.canonicalId(), faltantes);
+        }
+        decisoes.put(transacao, new LinkedHashMap<>(e.campos()));
+        regrasDaDecisao.put(transacao, List.copyOf(codigos));
+        return new Resultado(ResultadoAplicacao.APLICADO, null);
+    }
+
     private Map<String, Object> colunas(EscritaNegocio e) {
         Map<String, Object> linha = new LinkedHashMap<>(e.campos());
         for (String coluna : e.chaves().keySet()) {
@@ -128,6 +166,18 @@ public class EscritorNegocioEmMemoria implements EscritorNegocio {
 
     public synchronized int quantidade(String entityType) {
         return tabela(entityType).size();
+    }
+
+    /** Linha de {@code risk_decision} da transação de UUID {@code transacao}, ou {@code null}. */
+    public synchronized Map<String, Object> decisao(UUID transacao) {
+        Mapeamento m = mapeamentos.get(transacao);
+        return m == null ? null : decisoes.get(m.pgId());
+    }
+
+    /** Códigos ligados à decisão da transação ({@code risk_decision_rule}), ou {@code null}. */
+    public synchronized List<String> regrasDaDecisao(UUID transacao) {
+        Mapeamento m = mapeamentos.get(transacao);
+        return m == null ? null : regrasDaDecisao.get(m.pgId());
     }
 
     public synchronized Map<List<Long>, Map<String, Object>> vinculos() {

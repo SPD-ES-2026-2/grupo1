@@ -3,6 +3,7 @@ package br.ufg.inf.graphtransactionrisk.integrador.postgres;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -13,32 +14,53 @@ import java.util.regex.Pattern;
  * {@link EscritorNegocio}. O tradutor não conhece {@code pg_id}: as chaves estrangeiras vão como UUID
  * ({@link Referencia}) e o escritor as resolve pelo {@code integracao.id_mapping}.
  *
- * @param entityType  {@code Customer}, {@code Account}, {@code Device}, {@code Transaction} ou
- *                    {@code AccountDevice}
+ * <p>{@code RiskDecision} ({@code transaction.decided}) não tem ID próprio nem linha em
+ * {@code id_mapping}: o {@code canonicalId} é o UUID da transação avaliada, a chave
+ * {@code transaction_id} aponta para ela e {@link #regras()} leva os códigos das regras disparadas.
+ *
+ * @param entityType  {@code Customer}, {@code Account}, {@code Device}, {@code Transaction},
+ *                    {@code AccountDevice} ou {@code RiskDecision}
  * @param acao        o que o evento pede; o escritor decide entre {@code INSERT} e {@code UPDATE}
  *                    pelo mapeamento (docs/06-sincronizacao-api-postgres.md)
- * @param canonicalId UUID da entidade; {@code null} só em {@code AccountDevice}, que não tem ID próprio
- * @param occurredAt  {@code occurredAt} do evento, para o controle de ordem ({@code last_occurred_at})
+ * @param canonicalId UUID da entidade (em {@code RiskDecision}, o da transação); {@code null} só em
+ *                    {@code AccountDevice}, que não tem ID próprio
+ * @param occurredAt  {@code occurredAt} do evento, para o controle de ordem ({@code last_occurred_at});
+ *                    {@code RiskDecision} é ordenada por {@code evaluated_at}, não por ele
  * @param campos      coluna → valor ({@code String}, {@code Instant}, {@code BigDecimal} ou {@code null});
  *                    vazio em exclusões
  * @param chaves      coluna de chave estrangeira → entidade referenciada; uma chave opcional ausente
  *                    (dispositivo da transação) simplesmente não aparece
  * @param endereco    colunas da tabela {@code address} (só {@code Customer}); {@code null} se o evento
  *                    não traz o endereço
+ * @param regras      códigos das regras de risco disparadas (só {@code RiskDecision}), sem repetição;
+ *                    vazia nas demais entidades
  */
 public record EscritaNegocio(String entityType, Acao acao, UUID canonicalId, Instant occurredAt,
                              Map<String, Object> campos, Map<String, Referencia> chaves,
-                             Map<String, Object> endereco) {
+                             Map<String, Object> endereco, List<String> regras) {
 
     /** Entidade sem ID próprio nem linha em {@code id_mapping}. */
     public static final String ACCOUNT_DEVICE = "AccountDevice";
+
+    /**
+     * Decisão de risco ({@code transaction.decided}): sem ID próprio nem linha em {@code id_mapping};
+     * a chave é a transação avaliada.
+     */
+    public static final String RISK_DECISION = "RiskDecision";
+
+    /**
+     * Código especial que o motor inclui em {@code rules} quando a avaliação estoura o tempo limite ou
+     * uma regra falha (docs/regras-risco.md, seção 4). Não é uma regra do catálogo: não tem linha em
+     * {@code risk_rule} e o escritor não o liga à decisão em {@code risk_decision_rule}.
+     */
+    public static final String REGRA_TEMPO_ESGOTADO = "TEMPO_ESGOTADO";
 
     /** Nomes de coluna aceitos: o SQL é montado a partir deles. */
     private static final Pattern COLUNA = Pattern.compile("[a-z][a-z_]*");
 
     /** O que o evento da API pede; o {@link EscritorNegocio} escolhe o SQL a partir disto e do mapeamento. */
     public enum Acao {
-        /** {@code *.created} e {@code account_device.linked}. */
+        /** {@code *.created}, {@code account_device.linked} e {@code transaction.decided} (upsert). */
         INSERIR,
         /** {@code *.updated}. */
         ATUALIZAR,
@@ -65,9 +87,11 @@ public record EscritaNegocio(String entityType, Acao acao, UUID canonicalId, Ins
     }
 
     /**
-     * Valida e copia os mapas (imutáveis; aceitam valores nulos).
+     * Valida e copia os mapas (imutáveis; aceitam valores nulos) e a lista de regras (imutável;
+     * {@code null} vira lista vazia).
      *
-     * @throws NullPointerException     se {@code entityType}, {@code acao} ou {@code occurredAt} for nulo
+     * @throws NullPointerException     se {@code entityType}, {@code acao} ou {@code occurredAt} for
+     *                                  nulo, ou se algum código de regra for nulo
      * @throws IllegalArgumentException se faltar {@code canonicalId} fora de {@code AccountDevice}, ou
      *                                  se algum nome de coluna não tiver só letras minúsculas e
      *                                  {@code _}, começando por letra
@@ -82,6 +106,24 @@ public record EscritaNegocio(String entityType, Acao acao, UUID canonicalId, Ins
         campos = copiar(campos);
         chaves = copiar(chaves);
         endereco = endereco == null ? null : copiar(endereco);
+        regras = regras == null ? List.of() : List.copyOf(regras);
+    }
+
+    /**
+     * Escrita sem regras de risco (todas as entidades, exceto {@code RiskDecision}).
+     *
+     * @param entityType  nome canônico da entidade
+     * @param acao        o que o evento pede
+     * @param canonicalId UUID da entidade; {@code null} só em {@code AccountDevice}
+     * @param occurredAt  {@code occurredAt} do evento
+     * @param campos      coluna → valor
+     * @param chaves      coluna de chave estrangeira → entidade referenciada
+     * @param endereco    colunas de {@code address} (só {@code Customer}), ou {@code null}
+     */
+    public EscritaNegocio(String entityType, Acao acao, UUID canonicalId, Instant occurredAt,
+                          Map<String, Object> campos, Map<String, Referencia> chaves,
+                          Map<String, Object> endereco) {
+        this(entityType, acao, canonicalId, occurredAt, campos, chaves, endereco, List.of());
     }
 
     private static <V> Map<String, V> copiar(Map<String, V> mapa) {

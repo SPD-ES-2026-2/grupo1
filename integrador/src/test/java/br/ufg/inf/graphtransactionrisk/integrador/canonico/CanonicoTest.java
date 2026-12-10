@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -37,5 +40,18 @@ class CanonicoTest {
         assertNull(new Customer(ID, "Maria", "1", CRIADO, null).address());
         assertEquals(endereco, new Customer(ID, "Maria", "1", CRIADO, endereco).address());
         assertNotEquals(new Customer(ID, "Maria", "1", CRIADO, null), new Customer(ID, "Maria", "1", CRIADO, endereco));
+    }
+
+    @Test
+    void risk_decision_copia_as_regras_e_aceita_lista_nula() {
+        List<String> regras = new ArrayList<>(List.of("CICLO"));
+        RiskDecision decisao = new RiskDecision(ID, 40, "REVISAR", CRIADO, regras);
+        regras.add("VALOR_ALTO");
+
+        assertEquals(List.of("CICLO"), decisao.rules(), "cópia defensiva");
+        assertThrows(UnsupportedOperationException.class, () -> decisao.rules().add("X"));
+        assertEquals(List.of(), new RiskDecision(ID, 0, "APROVAR", CRIADO, null).rules());
+        assertThrows(NullPointerException.class,
+                () -> new RiskDecision(ID, 0, "APROVAR", CRIADO, Arrays.asList("CICLO", null)));
     }
 }

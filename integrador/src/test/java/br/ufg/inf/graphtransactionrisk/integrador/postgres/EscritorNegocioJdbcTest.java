@@ -5,11 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -22,14 +24,19 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -61,12 +68,17 @@ class EscritorNegocioJdbcTest {
     /**
      * Conexão simulada. {@code mapeado}: o SELECT do mapeamento devolve (entidade, 15); senão, nada.
      * INSERTs com RETURNING devolvem ids crescentes a partir de 100; UPDATEs alteram {@code alteradas}
-     * linhas. {@code sqls} guarda o SQL de cada comando preparado.
+     * linhas. {@code sqls} guarda o SQL de cada comando preparado e {@code preparados}, o último
+     * comando de cada SQL. {@code paiMapeado}: se o SELECT do pai acha o pg_id (7). {@code catalogo}:
+     * linhas (code, id) devolvidas pelo SELECT de {@code risk_rule}.
      */
     private static final class Banco {
         final Connection conexao = mock(Connection.class);
         final List<String> sqls = new ArrayList<>();
+        final Map<String, PreparedStatement> preparados = new HashMap<>();
+        final Map<String, Long> catalogo = new LinkedHashMap<>();
         final AtomicLong ids = new AtomicLong(100);
+        boolean paiMapeado = true;
 
         Banco(String mapeado, int alteradas) throws SQLException {
             when(conexao.isClosed()).thenReturn(false);
@@ -81,14 +93,24 @@ class EscritorNegocioJdbcTest {
                     when(rs.getString(1)).thenReturn(mapeado);
                     when(rs.getLong(2)).thenReturn(15L);
                 } else if (sql.equals(EscritorNegocioJdbc.BUSCAR_PAI)) {
-                    when(rs.next()).thenReturn(true);
+                    when(rs.next()).thenReturn(paiMapeado);
                     when(rs.getLong(1)).thenReturn(7L);
+                } else if (sql.equals(EscritorNegocioJdbc.BUSCAR_REGRAS)) {
+                    Iterator<Map.Entry<String, Long>> linhas = new ArrayList<>(catalogo.entrySet()).iterator();
+                    AtomicReference<Map.Entry<String, Long>> atual = new AtomicReference<>();
+                    when(rs.next()).thenAnswer(x -> {
+                        atual.set(linhas.hasNext() ? linhas.next() : null);
+                        return atual.get() != null;
+                    });
+                    when(rs.getString(1)).thenAnswer(x -> atual.get().getKey());
+                    when(rs.getLong(2)).thenAnswer(x -> atual.get().getValue());
                 } else {
                     when(rs.next()).thenReturn(true, false);
                     when(rs.getLong(1)).thenAnswer(x -> ids.getAndIncrement());
                 }
                 when(ps.executeQuery()).thenReturn(rs);
                 when(ps.executeUpdate()).thenReturn(alteradas);
+                preparados.put(sql, ps);
                 return ps;
             });
         }
@@ -107,6 +129,126 @@ class EscritorNegocioJdbcTest {
     private static EscritaNegocio conta(Acao acao) {
         return new EscritaNegocio("Account", acao, UUID.randomUUID(), T, Map.of("number", "1"),
                 Map.of("customer_id", new Referencia("Customer", CLIENTE)), null);
+    }
+
+    private static final UUID TRANSACAO = UUID.randomUUID();
+
+    private static EscritaNegocio decisao(Acao acao, String... regras) {
+        Map<String, Object> campos = new LinkedHashMap<>();
+        campos.put("score", 70);
+        campos.put("decision", "BLOQUEAR");
+        campos.put("evaluated_at", T);
+        return new EscritaNegocio(EscritaNegocio.RISK_DECISION, acao, TRANSACAO, T, campos,
+                Map.of("transaction_id", new Referencia("Transaction", TRANSACAO)), null, List.of(regras));
+    }
+
+    @Test
+    void decisao_nova_faz_upsert_regrava_as_regras_e_commit_sem_mexer_no_id_mapping() throws SQLException {
+        Banco banco = new Banco(null, 1);
+        banco.catalogo.put("VALOR_ALTO", 5L);
+        banco.catalogo.put("CICLO", 6L);
+        EscritorNegocioJdbc escritor = new EscritorNegocioJdbc(new Fornecedor(banco.conexao));
+
+        EscritorNegocio.Resultado r = escritor.aplicar(decisao(Acao.INSERIR, "VALOR_ALTO", "CICLO", "TEMPO_ESGOTADO",
+                "VALOR_ALTO"));
+
+        assertEquals(new EscritorNegocio.Resultado(ResultadoAplicacao.APLICADO, null), r, "sem pgId: não toca o Neo4j");
+        assertEquals(List.of(EscritorNegocioJdbc.BUSCAR_PAI, EscritorNegocioJdbc.GRAVAR_DECISAO,
+                EscritorNegocioJdbc.BUSCAR_REGRAS, EscritorNegocioJdbc.DESLIGAR_REGRAS, EscritorNegocioJdbc.LIGAR_REGRA),
+                banco.sqls);
+        verify(banco.conexao).createArrayOf("varchar", new Object[] {"VALOR_ALTO", "CICLO"});
+        PreparedStatement upsert = banco.preparados.get(EscritorNegocioJdbc.GRAVAR_DECISAO);
+        verify(upsert).setLong(1, 7L);
+        verify(upsert).setObject(2, 70);
+        verify(upsert).setObject(3, "BLOQUEAR");
+        verify(upsert).setObject(4, OffsetDateTime.ofInstant(T, ZoneOffset.UTC));
+        verify(banco.preparados.get(EscritorNegocioJdbc.DESLIGAR_REGRAS)).setLong(1, 7L);
+        PreparedStatement ligar = banco.preparados.get(EscritorNegocioJdbc.LIGAR_REGRA);
+        verify(ligar, times(2)).addBatch();
+        verify(ligar).setLong(2, 5L);
+        verify(ligar).setLong(2, 6L);
+        verify(ligar).executeBatch();
+        verify(banco.conexao).commit();
+        verify(banco.conexao, never()).rollback();
+    }
+
+    @Test
+    void decisao_sem_regras_ou_so_com_tempo_esgotado_apaga_as_ligacoes_sem_consultar_o_catalogo() throws SQLException {
+        for (String[] regras : List.of(new String[0], new String[] {"TEMPO_ESGOTADO"})) {
+            Banco banco = new Banco(null, 1);
+            EscritorNegocioJdbc escritor = new EscritorNegocioJdbc(new Fornecedor(banco.conexao));
+
+            assertEquals(ResultadoAplicacao.APLICADO, escritor.aplicar(decisao(Acao.INSERIR, regras)).resultado());
+            assertEquals(List.of(EscritorNegocioJdbc.BUSCAR_PAI, EscritorNegocioJdbc.GRAVAR_DECISAO,
+                    EscritorNegocioJdbc.DESLIGAR_REGRAS), banco.sqls);
+            verify(banco.conexao).commit();
+        }
+    }
+
+    @Test
+    void decisao_nao_mais_recente_que_a_gravada_e_obsoleta_com_rollback() throws SQLException {
+        Banco banco = new Banco(null, 0); // o ON CONFLICT ... WHERE não altera nenhuma linha
+        EscritorNegocioJdbc escritor = new EscritorNegocioJdbc(new Fornecedor(banco.conexao));
+
+        assertEquals(new EscritorNegocio.Resultado(ResultadoAplicacao.OBSOLETO, null),
+                escritor.aplicar(decisao(Acao.INSERIR, "NAO_EXISTE")));
+        assertEquals(List.of(EscritorNegocioJdbc.BUSCAR_PAI, EscritorNegocioJdbc.GRAVAR_DECISAO), banco.sqls,
+                "evento obsoleto não consulta as regras nem mexe nas ligações");
+        verify(banco.conexao).rollback();
+        verify(banco.conexao, never()).commit();
+    }
+
+    @Test
+    void regra_fora_do_catalogo_desfaz_tudo_e_mantem_a_conexao() throws SQLException {
+        Banco banco = new Banco(null, 1);
+        banco.catalogo.put("VALOR_ALTO", 5L);
+        Fornecedor fornecedor = new Fornecedor(banco.conexao);
+        EscritorNegocioJdbc escritor = new EscritorNegocioJdbc(fornecedor);
+
+        RegraDesconhecidaException erro = assertThrows(RegraDesconhecidaException.class,
+                () -> escritor.aplicar(decisao(Acao.INSERIR, "NOVA", "VALOR_ALTO", "TEMPO_ESGOTADO", "OUTRA")));
+
+        assertEquals(List.of("NOVA", "OUTRA"), erro.codigos());
+        assertEquals(TRANSACAO, erro.transactionId());
+        assertFalse(banco.sqls.contains(EscritorNegocioJdbc.DESLIGAR_REGRAS));
+        verify(banco.conexao).rollback();
+        verify(banco.conexao, never()).commit();
+        verify(banco.conexao, never()).close();
+        verify(banco.conexao).setAutoCommit(true);
+        escritor.aplicar(decisao(Acao.INSERIR));
+        assertEquals(1, fornecedor.chamadas);
+    }
+
+    @Test
+    void decisao_de_transacao_nao_sincronizada_e_transitoria_com_rollback() throws SQLException {
+        Banco banco = new Banco(null, 1);
+        banco.paiMapeado = false;
+        EscritorNegocioJdbc escritor = new EscritorNegocioJdbc(new Fornecedor(banco.conexao));
+
+        EntidadeNaoSincronizadaException erro = assertThrows(EntidadeNaoSincronizadaException.class,
+                () -> escritor.aplicar(decisao(Acao.INSERIR, "VALOR_ALTO")));
+
+        assertEquals("Transaction", erro.entityType());
+        assertEquals(TRANSACAO, erro.id());
+        assertEquals(List.of(EscritorNegocioJdbc.BUSCAR_PAI), banco.sqls);
+        verify(banco.conexao).rollback();
+        verify(banco.conexao, never()).prepareStatement(EscritorNegocioJdbc.INSERIR_MAPEAMENTO);
+    }
+
+    @Test
+    void decisao_so_aceita_inserir_e_falha_de_sql_no_upsert_vira_restricao() throws SQLException {
+        Banco banco = new Banco(null, 1);
+        EscritorNegocioJdbc escritor = new EscritorNegocioJdbc(new Fornecedor(banco.conexao));
+        for (Acao acao : List.of(Acao.ATUALIZAR, Acao.EXCLUIR)) {
+            assertThrows(IllegalArgumentException.class, () -> escritor.aplicar(decisao(acao)));
+        }
+        when(banco.conexao.prepareStatement(EscritorNegocioJdbc.GRAVAR_DECISAO))
+                .thenThrow(new SQLException("violates foreign key constraint", "23503"));
+        assertEquals("23503", assertThrows(RestricaoNegocioException.class,
+                () -> escritor.aplicar(decisao(Acao.INSERIR))).sqlState());
+        verify(banco.conexao, times(3)).rollback();
+        verify(banco.conexao, never()).commit();
+        verify(banco.conexao, never()).createArrayOf(anyString(), any());
     }
 
     @Test

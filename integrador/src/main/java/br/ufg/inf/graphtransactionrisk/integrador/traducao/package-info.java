@@ -11,8 +11,10 @@
  *
  * <p>{@link br.ufg.inf.graphtransactionrisk.integrador.traducao.Tradutores} lista os tradutores de
  * cada sentido: {@code Customer}, {@code Account}, {@code Device}, {@code AccountDevice} e
- * {@code Transaction}. {@code RiskDecision} ({@code transaction.decided}) ainda não tem tradutor
- * (pendente, issue #87). Dados ausentes ou inválidos geram
+ * {@code Transaction} nos dois; no sentido API → PostgreSQL também {@code RiskDecision}
+ * ({@code transaction.decided},
+ * {@link br.ufg.inf.graphtransactionrisk.integrador.traducao.TradutorApiRiskDecision}). Dados
+ * ausentes ou inválidos geram
  * {@link br.ufg.inf.graphtransactionrisk.integrador.traducao.DadoInvalidoException}. Os formatos estão
  * em {@code docs/esquema-eventos.md} e as escritas no grafo em {@code docs/modelo-grafo.md}, seção 6.
  */

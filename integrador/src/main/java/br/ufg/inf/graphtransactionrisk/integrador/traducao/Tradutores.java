@@ -20,14 +20,14 @@ public final class Tradutores {
     }
 
     /**
-     * Cadastros da API (sentido API → PostgreSQL). {@code RiskDecision} ({@code transaction.decided})
-     * ainda não tem tradutor (pendente, issue #87) e é tratado como evento inválido.
+     * Cadastros e decisões de risco da API (sentido API → PostgreSQL).
      *
      * @return um tradutor para cada entidade: {@code Customer}, {@code Account}, {@code Device},
-     *         {@code AccountDevice} e {@code Transaction}
+     *         {@code AccountDevice}, {@code Transaction} e {@code RiskDecision}
+     *         ({@code transaction.decided})
      */
     public static List<TradutorApi<?>> daApi() {
         return List.of(new TradutorApiCustomer(), new TradutorApiAccount(), new TradutorApiDevice(),
-                new TradutorApiAccountDevice(), new TradutorApiTransaction());
+                new TradutorApiAccountDevice(), new TradutorApiTransaction(), new TradutorApiRiskDecision());
     }
 }

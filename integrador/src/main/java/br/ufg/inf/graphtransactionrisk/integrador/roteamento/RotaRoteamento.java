@@ -36,8 +36,7 @@ import org.apache.camel.model.ChoiceDefinition;
  *       ({@link ProcessadorTraducaoApi}) → {@link AplicadorEscritaNegocio} (PostgreSQL por JDBC) →
  *       {@link CompletadorPgId} ({@code pgId} no nó do Neo4j) → {@link RegistradorProcessado}.</li>
  * </ul>
- * Nas duas rotas, {@code entityType} sem tradutor (por exemplo {@code RiskDecision}, cuja
- * sincronização ainda está pendente, issue #87) é evento inválido.
+ * Nas duas rotas, {@code entityType} sem tradutor é evento inválido.
  *
  * <p>Idempotência (issue #39): o {@code eventId} é consultado em {@code processed_event} logo no
  * início de {@value #ID_PG_PARA_NEO} e de {@value #ID_NEO_PARA_PG}; se já estiver lá, a troca termina
@@ -65,9 +64,9 @@ import org.apache.camel.model.ChoiceDefinition;
  * não avança); o {@link AplicadorEscritaNegocio} grava numa transação JDBC desfeita em qualquer erro
  * (pai ainda não sincronizado inclusive); o {@link CompletadorPgId} é idempotente; e o
  * {@link RegistradorProcessado} é o último passo, então o evento só é registrado depois de uma
- * escrita bem-sucedida. Exceções {@code SemRetry} (violação de restrição no PostgreSQL) não são
- * repetidas pela rota. O retry acontece na thread de entrega da {@code EscutaRedis}
- * e a bloqueia enquanto espera (por isso os atrasos padrão são curtos).
+ * escrita bem-sucedida. Exceções {@code SemRetry} (violação de restrição no PostgreSQL, regra de
+ * risco fora do catálogo) não são repetidas pela rota. O retry acontece na thread de entrega da
+ * {@code EscutaRedis} e a bloqueia enquanto espera (por isso os atrasos padrão são curtos).
  */
 public class RotaRoteamento extends RouteBuilder {
 
