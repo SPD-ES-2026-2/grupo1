@@ -4,6 +4,7 @@ import static br.ufg.inf.graphtransactionrisk.integrador.mapeamento.MapeadorIdsE
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.cliente;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.conta;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.dispositivo;
+import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.revisao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.transacao;
 import static br.ufg.inf.graphtransactionrisk.integrador.traducao.Eventos.uso;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -119,7 +120,8 @@ class RotaRoteamentoTest {
                 Arguments.of("device.deleted", "Device", 13L, Map.of(), "MATCH (n:Device {id: $id}) DETACH DELETE n", "Device", 13L),
                 Arguments.of("account_device.linked", "AccountDevice", null, uso(), "MERGE (a)-[u:USES_DEVICE]->(dv)", "Account", 42L),
                 Arguments.of("account_device.unlinked", "AccountDevice", null, uso(), "DELETE u", "Account", 42L),
-                Arguments.of("transaction.created", "Transaction", 1001L, transacao(), "MERGE (t:Transaction {id: $id})", "Transaction", 1001L));
+                Arguments.of("transaction.created", "Transaction", 1001L, transacao(), "MERGE (t:Transaction {id: $id})", "Transaction", 1001L),
+                Arguments.of("transaction.reviewed", "RiskDecision", 1001L, revisao(), "SET t.decision = $decision", "Transaction", 1001L));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -313,5 +315,16 @@ class RotaRoteamentoTest {
         assertThrows(NullPointerException.class, () -> new ProcessadorTraducao<>(null, ids));
         assertThrows(NullPointerException.class, () -> new ProcessadorTraducao<>(new TradutorCustomer(), null));
         verify(escritor, never()).escrever(any());
+    }
+
+    @Test
+    void revisao_que_chega_antes_da_transacao_nao_torna_a_criacao_obsoleta() {
+        Exchange revisada = enviar(PG, json("transaction.reviewed", "RiskDecision", 1001L, revisao(),
+                T1.plusSeconds(60)));
+        Exchange criada = enviar(PG, json("transaction.created", "Transaction", 1001L, transacao(), T1));
+
+        assertEquals("APLICADO", revisada.getMessage().getHeader(AplicadorEscrita.HEADER_RESULTADO));
+        assertEquals("APLICADO", criada.getMessage().getHeader(AplicadorEscrita.HEADER_RESULTADO));
+        verify(escritor, times(2)).escrever(anyList());
     }
 }

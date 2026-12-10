@@ -17,6 +17,9 @@
     <Tab fx:id="transacoesAba" text="Transações">
         <fx:include fx:id="transacoes" source="transacoes.fxml"/>
     </Tab>
+    <Tab fx:id="revisaoAba" text="Fila de revisão">
+        <fx:include fx:id="revisao" source="revisao.fxml"/>
+    </Tab>
     <Tab fx:id="investigacaoAba" text="Investigação">
         <fx:include fx:id="investigacao" source="investigacao.fxml"/>
     </Tab>

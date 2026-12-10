@@ -12,11 +12,12 @@ public final class Tradutores {
      * Tradutores do desktop (sentido desktop → Neo4j).
      *
      * @return um tradutor para cada entidade: {@code Customer}, {@code Account}, {@code Device},
-     *         {@code AccountDevice} e {@code Transaction}
+     *         {@code AccountDevice}, {@code Transaction} e {@code RiskDecision}
+     *         ({@code transaction.reviewed}, decisão do analista)
      */
     public static List<Tradutor<?>> doDesktop() {
         return List.of(new TradutorCustomer(), new TradutorAccount(), new TradutorDevice(),
-                new TradutorAccountDevice(), new TradutorTransaction());
+                new TradutorAccountDevice(), new TradutorTransaction(), new TradutorRiskDecision());
     }
 
     /**

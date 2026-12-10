@@ -39,6 +39,7 @@ Propriedades do Neo4j não podem ser mapas, por isso o endereço do cliente fica
 | | `score` | inteiro 0–100 | preenchido pela avaliação |
 | | `decision` | string | APROVAR, REVISAR ou BLOQUEAR |
 | | `evaluatedAt` | datetime | preenchido pela avaliação |
+| | `reviewedAt` | datetime | preenchido quando o analista aprova ou bloqueia na fila de revisão (`decision` passa a ser a do analista) |
 
 ## 3. Relacionamentos
 

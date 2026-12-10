@@ -50,7 +50,7 @@ class TelasFxmlTest {
         });
         List<Integer> resultado = colunas.get(30, TimeUnit.SECONDS);
         assertNotNull(resultado);
-        assertEquals(List.of(4, 4, 3, 5, 0), resultado);
+        assertEquals(List.of(4, 4, 3, 5, 7, 0), resultado);
         fabrica.close();
     }
 }

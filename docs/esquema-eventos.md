@@ -59,6 +59,9 @@ O endereço é um objeto de valor do cliente ([modelo-canonico.md](modelo-canoni
 | `device.created` / `updated` | `Device` |
 | `account_device.linked` / `unlinked` | cria ou remove `USES_DEVICE` |
 | `transaction.created` | `Transaction` + `SENT` + `RECEIVED_BY` |
+| `transaction.reviewed` | grava a decisão do analista (`decision`, `reviewedAt`) no nó `Transaction` |
+
+`transaction.reviewed` é publicado pela fila de revisão do desktop quando o analista aprova ou bloqueia uma transação com decisão `REVISAR`. O `entityType` é `RiskDecision` e `payload.pgId` é o ID da transação no PostgreSQL (a chave de `risk_decision` é a própria transação). Em `payload.data` vão `decision` (`APROVAR` ou `BLOQUEAR`) e `reviewedAt` (ISO-8601 UTC). O integrador usa o mesmo UUID da transação e não aplica o controle de ordem da regra 7: uma revisão que chega antes do `transaction.created` não descarta a criação. Revisões fora de ordem da mesma transação são resolvidas pelo `reviewedAt`.
 
 ### API → PostgreSQL (`spd.neo.events`)
 
@@ -176,6 +179,27 @@ Evento da API para uma transação nova, com as chaves estrangeiras em UUID:
       "currency": "BRL",
       "timestamp": "2026-11-27T15:11:58Z",
       "channel": "app"
+    }
+  }
+}
+```
+
+Evento do desktop com a decisão do analista:
+
+```json
+{
+  "eventId": "3b9d2f1a-7c4e-4f8a-b6d5-0e1f2a3b4c5d",
+  "eventType": "transaction.reviewed",
+  "entityType": "RiskDecision",
+  "schemaVersion": 1,
+  "occurredAt": "2026-11-27T16:20:00Z",
+  "source": "desktop",
+  "correlationId": "b1a2c3d4-0000-4000-8000-000000000005",
+  "payload": {
+    "pgId": 1001,
+    "data": {
+      "decision": "BLOQUEAR",
+      "reviewedAt": "2026-11-27T16:20:00Z"
     }
   }
 }

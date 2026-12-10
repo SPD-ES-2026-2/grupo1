@@ -36,7 +36,9 @@ import org.apache.camel.model.ChoiceDefinition;
  *       ({@link ProcessadorTraducaoApi}) → {@link AplicadorEscritaNegocio} (PostgreSQL por JDBC) →
  *       {@link CompletadorPgId} ({@code pgId} no nó do Neo4j) → {@link RegistradorProcessado}.</li>
  * </ul>
- * Nas duas rotas, {@code entityType} sem tradutor é evento inválido.
+ * Nas duas rotas, {@code entityType} sem tradutor é evento inválido. {@code RiskDecision} tem
+ * tradutor nos dois sentidos: {@code transaction.reviewed} (desktop → Neo4j, decisão do analista) e
+ * {@code transaction.decided} (API → PostgreSQL).
  *
  * <p>Idempotência (issue #39): o {@code eventId} é consultado em {@code processed_event} logo no
  * início de {@value #ID_PG_PARA_NEO} e de {@value #ID_NEO_PARA_PG}; se já estiver lá, a troca termina
