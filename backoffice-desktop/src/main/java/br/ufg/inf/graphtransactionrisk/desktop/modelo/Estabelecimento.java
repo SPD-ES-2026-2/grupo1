@@ -10,6 +10,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
+/**
+ * Estabelecimento comercial que recebe pagamentos (tabela {@code merchant}): nome, categoria e endereço.
+ */
 @Entity
 @Table(name = "merchant")
 public class Estabelecimento {

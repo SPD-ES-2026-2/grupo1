@@ -11,10 +11,10 @@ O formato do envelope, os tipos de evento e exemplos completos estão em [docs/e
 | Módulo | Uso hoje |
 |---|---|
 | `integrador` | Lê os eventos com `JsonEventos` e valida o envelope `CrudOperation`; assina `Canais.PG_EVENTS` e `Canais.NEO_EVENTS`. Não usa o `PublicadorRedis`: publica em `spd.dlq` com um publicador próprio, porque o envelope de falha tem outro formato. |
-| `backoffice-desktop` | Depende do `common`, mas ainda publica pelo `PublicadorEventosLog`, que só registra o evento em log. Nada é publicado no Redis. |
+| `backoffice-desktop` | Publica em `Canais.PG_EVENTS` pelo `PublicadorRedis`, por meio do `PublicadorEventosRedis`, que converte os eventos do repositório JPA no envelope `CrudOperation`. |
 | `risk-api` | Depende do `common`, mas ainda não publica cadastros nem decisões em `spd.neo.events`. |
 
-Ou seja: hoje nenhum módulo cria um `PublicadorRedis` fora dos testes.
+Ou seja: hoje só o desktop cria um `PublicadorRedis` fora dos testes.
 
 ## Estrutura
 

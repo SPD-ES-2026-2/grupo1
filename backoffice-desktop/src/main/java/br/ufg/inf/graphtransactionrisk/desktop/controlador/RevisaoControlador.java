@@ -16,6 +16,11 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 
+/**
+ * Fila de revisão do analista: lista as transações com decisão {@code REVISAR} e permite aprová-las ou bloqueá-las.
+ *
+ * <p>A decisão é gravada no PostgreSQL e publicada como {@code transaction.reviewed}, que o integrador leva ao Neo4j.
+ */
 public class RevisaoControlador {
 
     @FXML private TableView<DecisaoRisco> tabela;
@@ -43,10 +48,18 @@ public class RevisaoControlador {
         detalheRotulo.setText(descrever(null));
     }
 
+    /**
+     * Liga a tela ao serviço.
+     *
+     * @param servico serviço que lista a fila e grava a decisão
+     */
     public void inicializar(RevisaoServico servico) {
         this.servico = servico;
     }
 
+    /**
+     * Consulta a fila de novo e mostra quantas transações aguardam revisão. Se a consulta falhar, esvazia a tabela e mostra o motivo.
+     */
     @FXML
     public void recarregar() {
         try {
@@ -61,11 +74,17 @@ public class RevisaoControlador {
         }
     }
 
+    /**
+     * Aprova a transação selecionada. Não faz nada se não houver seleção.
+     */
     @FXML
     public void aprovar() {
         decidir(Decisao.APROVAR);
     }
 
+    /**
+     * Bloqueia a transação selecionada. Não faz nada se não houver seleção.
+     */
     @FXML
     public void bloquear() {
         decidir(Decisao.BLOQUEAR);

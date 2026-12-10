@@ -9,6 +9,11 @@ import javafx.fxml.FXML;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TextField;
 
+/**
+ * Tela de clientes: cadastro, edição e exclusão, com o endereço.
+ *
+ * <p>Cada operação grava no PostgreSQL e publica o evento {@code customer.*} correspondente.
+ */
 public class ClienteControlador extends CrudControlador<Cliente> {
 
     @FXML private TextField nomeCampo;
@@ -21,6 +26,11 @@ public class ClienteControlador extends CrudControlador<Cliente> {
 
     private RepositorioGenerico<Cliente, Long> repositorio;
 
+    /**
+     * Liga a tela ao repositório.
+     *
+     * @param repositorio repositório de clientes, que publica os eventos
+     */
     public void inicializar(RepositorioGenerico<Cliente, Long> repositorio) {
         this.repositorio = repositorio;
     }

@@ -15,6 +15,11 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 
+/**
+ * Resultado da avaliação de risco de uma transação (tabela {@code risk_decision}).
+ *
+ * <p>É 1:1 com a transação: a chave primária é a própria transação. Guarda o score, a decisão, o momento da avaliação e as regras que dispararam.
+ */
 @Entity
 @Table(name = "risk_decision")
 public class DecisaoRisco {

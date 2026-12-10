@@ -13,6 +13,11 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TextField;
 
+/**
+ * Tela de contas: cadastro, edição e exclusão, sempre ligadas a um cliente.
+ *
+ * <p>Cada operação grava no PostgreSQL e publica o evento {@code account.*} correspondente.
+ */
 public class ContaControlador extends CrudControlador<Conta> {
 
     @FXML private ComboBox<Cliente> clienteCombo;
@@ -22,6 +27,12 @@ public class ContaControlador extends CrudControlador<Conta> {
     private RepositorioGenerico<Conta, Long> contas;
     private RepositorioGenerico<Cliente, Long> clientes;
 
+    /**
+     * Liga a tela aos repositórios.
+     *
+     * @param contas repositório de contas, que publica os eventos
+     * @param clientes repositório usado para listar os titulares
+     */
     public void inicializar(RepositorioGenerico<Conta, Long> contas, RepositorioGenerico<Cliente, Long> clientes) {
         this.contas = contas;
         this.clientes = clientes;

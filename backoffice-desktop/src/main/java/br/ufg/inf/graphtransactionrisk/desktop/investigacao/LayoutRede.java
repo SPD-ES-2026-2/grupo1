@@ -7,22 +7,58 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Calcula as posições do desenho da rede de um dispositivo compartilhado, sem depender do JavaFX.
+ *
+ * <p>As coordenadas ficam entre -1 e 1, com o dispositivo analisado em (0, 0). As contas formam um círculo em volta dele; outros dispositivos ligados às mesmas contas ficam num círculo mais externo, no ângulo médio das contas que usam.
+ */
 public final class LayoutRede {
 
+    /**
+     * Papel de um nó no desenho.
+     */
     public enum Tipo {
         DISPOSITIVO_ANALISADO,
         CONTA,
         OUTRO_DISPOSITIVO
     }
 
+    /**
+     * Nó do desenho.
+     *
+     * @param chave identificador único, {@code d:<id>} para dispositivo e {@code c:<id>} para conta
+     * @param tipo papel do nó
+     * @param rotulo texto principal
+     * @param detalhe texto secundário
+     * @param x posição horizontal, de -1 a 1
+     * @param y posição vertical, de -1 a 1
+     */
     public record No(String chave, Tipo tipo, String rotulo, String detalhe, double x, double y) {
     }
 
+    /**
+     * Ligação entre dois nós.
+     *
+     * @param de chave do nó de origem
+     * @param para chave do nó de destino
+     */
     public record Aresta(String de, String para) {
     }
 
+    /**
+     * Desenho completo.
+     *
+     * @param nos nós posicionados
+     * @param arestas ligações entre os nós
+     */
     public record Rede(List<No> nos, List<Aresta> arestas) {
 
+        /**
+         * Conta os nós de um papel.
+         *
+         * @param tipo papel procurado
+         * @return quantos nós têm esse papel
+         */
         public long contar(Tipo tipo) {
             return nos.stream().filter(n -> n.tipo() == tipo).count();
         }
@@ -35,6 +71,14 @@ public final class LayoutRede {
     private LayoutRede() {
     }
 
+    /**
+     * Posiciona o dispositivo analisado, as contas que o usam e os outros dispositivos compartilhados que usam essas mesmas contas.
+     *
+     * @param analisado dispositivo no centro
+     * @param contas contas que usam o dispositivo analisado
+     * @param todos todos os dispositivos compartilhados, para achar os que se ligam às mesmas contas
+     * @return nós e arestas prontos para desenhar
+     */
     public static Rede montar(DispositivoCompartilhado analisado, List<ContaDoDispositivo> contas,
                               List<DispositivoCompartilhado> todos) {
         List<No> nos = new ArrayList<>();

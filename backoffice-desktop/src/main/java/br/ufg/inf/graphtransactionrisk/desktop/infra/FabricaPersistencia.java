@@ -4,11 +4,20 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 import java.util.Map;
 
+/**
+ * Cria a fábrica JPA do desktop a partir da configuração do banco. As tabelas são criadas ou atualizadas pelo Hibernate ({@code hbm2ddl.auto=update}).
+ */
 public final class FabricaPersistencia {
 
     private FabricaPersistencia() {
     }
 
+    /**
+     * Abre a unidade de persistência {@code backoffice} com a conexão informada.
+     *
+     * @param configuracao dados de conexão com o PostgreSQL
+     * @return fábrica de {@code EntityManager}; quem chama deve fechá-la
+     */
     public static EntityManagerFactory criar(ConfiguracaoBanco configuracao) {
         return Persistence.createEntityManagerFactory("backoffice", Map.of(
                 "jakarta.persistence.jdbc.url", configuracao.url(),

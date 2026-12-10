@@ -10,9 +10,20 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Fila de revisão do analista.
+ *
+ * <p>Lista as transações com decisão {@code REVISAR} e registra a decisão do analista. Aprovar ou bloquear grava a nova decisão no PostgreSQL e publica {@code transaction.reviewed}, que o integrador leva ao Neo4j.
+ */
 public class RevisaoServico {
 
+    /**
+     * {@code eventType} da decisão do analista.
+     */
     public static final String TIPO_EVENTO = "transaction.reviewed";
+    /**
+     * {@code entityType} da decisão do analista.
+     */
     public static final String ENTIDADE = "RiskDecision";
 
     private static final System.Logger LOG = System.getLogger(RevisaoServico.class.getName());
@@ -20,11 +31,22 @@ public class RevisaoServico {
     private final EntityManagerFactory fabrica;
     private final PublicadorEventos publicador;
 
+    /**
+     * Cria o serviço.
+     *
+     * @param fabrica fábrica de persistência
+     * @param publicador destino do evento da decisão
+     */
     public RevisaoServico(EntityManagerFactory fabrica, PublicadorEventos publicador) {
         this.fabrica = fabrica;
         this.publicador = publicador;
     }
 
+    /**
+     * Lista as decisões {@code REVISAR}, da mais antiga para a mais nova, com transação, contas e regras já carregadas.
+     *
+     * @return fila de revisão
+     */
     public List<DecisaoRisco> listarPendentes() {
         try (EntityManager em = fabrica.createEntityManager()) {
             return em.createQuery("""
@@ -40,6 +62,17 @@ public class RevisaoServico {
         }
     }
 
+    /**
+     * Registra a decisão do analista numa transação que aguarda revisão.
+     *
+     * <p>A decisão é gravada com bloqueio da linha, então duas revisões simultâneas da mesma transação não se sobrepõem. Se a publicação do evento falhar, a decisão continua gravada e o erro vai para o log.
+     *
+     * @param transacaoId ID da transação no PostgreSQL
+     * @param decisao {@code APROVAR} ou {@code BLOQUEAR}
+     * @return o evento publicado
+     * @throws IllegalArgumentException se a decisão não for aprovar nem bloquear
+     * @throws IllegalStateException se a transação não tem decisão de risco ou já foi revisada
+     */
     public EventoCrud decidir(Long transacaoId, Decisao decisao) {
         Objects.requireNonNull(transacaoId, "transacaoId");
         if (decisao != Decisao.APROVAR && decisao != Decisao.BLOQUEAR) {

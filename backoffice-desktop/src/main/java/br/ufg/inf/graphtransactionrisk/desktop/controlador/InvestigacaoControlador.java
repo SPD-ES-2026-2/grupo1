@@ -29,6 +29,11 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
 
+/**
+ * Tela de investigação da rede: busca na API os dispositivos compartilhados por várias contas e desenha o anel do dispositivo selecionado.
+ *
+ * <p>No centro fica o dispositivo analisado; em volta, as contas que o usam (número e titular) e, se houver, outros dispositivos ligados às mesmas contas. As consultas rodam fora da thread da interface.
+ */
 public class InvestigacaoControlador {
 
     private static final Color COR_ANALISADO = Color.web("#C0392B");
@@ -46,6 +51,11 @@ public class InvestigacaoControlador {
     private List<DispositivoCompartilhado> dispositivos = List.of();
     private LayoutRede.Rede redeAtual;
 
+    /**
+     * Liga a tela ao cliente da API.
+     *
+     * @param cliente cliente da API de investigação
+     */
     public void inicializar(ClienteInvestigacao cliente) {
         this.cliente = cliente;
     }
@@ -66,6 +76,9 @@ public class InvestigacaoControlador {
         rede.heightProperty().addListener((obs, a, b) -> desenhar());
     }
 
+    /**
+     * Busca os dispositivos compartilhados com pelo menos o mínimo de contas escolhido, preenche a lista e seleciona o primeiro. Se a API falhar, mostra o motivo na linha de situação.
+     */
     @FXML
     public void buscar() {
         if (cliente == null) {
