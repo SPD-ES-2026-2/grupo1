@@ -117,7 +117,7 @@ A decisão não tem linha própria em `id_mapping` (a chave é o `transaction_id
 
 ## 6.8 Limitações
 
-- **A risk-api ainda não publica em `spd.neo.events`.** Este fluxo foi validado com eventos simulados no formato descrito acima (testes de rota e ponta a ponta com Testcontainers). Os nomes dos campos da API seguem os do desktop trocando `…PgId` por `…Id` (UUID); se a issue #75 definir outros nomes, os tradutores `TradutorApi*` precisam acompanhar.
+- **A risk-api só publica `transaction.decided` em `spd.neo.events`**; os cadastros (#73) ainda não. Os cadastros foram validados com eventos simulados no formato descrito acima (testes de rota e ponta a ponta com Testcontainers). Os nomes dos campos da API seguem os do desktop trocando `…PgId` por `…Id` (UUID); se a issue #75 definir outros nomes, os tradutores `TradutorApi*` precisam acompanhar.
 - **Ordem de `account_device`** não é controlada (não há `id_mapping`): um `linked` atrasado pode sobrescrever `first_seen`/`last_seen` ou recriar um vínculo removido.
 - **`deleted` antes do `created`** da mesma entidade não tem o que excluir; o `created` atrasado cria a linha.
 - **Decisão do analista pode ser sobrescrita.** Uma nova `transaction.decided` com `evaluatedAt` mais recente sobrescreve a `decision` revisada no desktop (seção 6.7). Evitar isso exigiria guardar a revisão à parte (por exemplo, uma coluna de revisão) ou não sobrescrever decisões já revisadas; fica fora desta issue.

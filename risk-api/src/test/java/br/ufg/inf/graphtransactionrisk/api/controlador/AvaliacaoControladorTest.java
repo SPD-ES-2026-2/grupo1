@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -14,12 +15,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import br.ufg.inf.graphtransactionrisk.api.repositorio.TransacaoRepositorio;
+import br.ufg.inf.graphtransactionrisk.common.evento.CrudOperation;
+import br.ufg.inf.graphtransactionrisk.common.publicador.PublicadorRedis;
 import br.ufg.inf.graphtransactionrisk.riskengine.AvaliacaoRisco;
 import br.ufg.inf.graphtransactionrisk.riskengine.Decisao;
 import br.ufg.inf.graphtransactionrisk.riskengine.MotorRisco;
 import br.ufg.inf.graphtransactionrisk.riskengine.Transacao;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -39,6 +44,56 @@ class AvaliacaoControladorTest {
 
     @MockitoBean
     private TransacaoRepositorio transacoes;
+
+    @MockitoBean
+    private PublicadorRedis publicador;
+
+    private static final String ID = "9b2f5c1e-6a3d-4e8b-a1c7-2d4f8e0b1a33";
+
+    private void avaliarComId(String id) throws Exception {
+        when(motor.avaliar(org.mockito.ArgumentMatchers.any(Transacao.class)))
+                .thenReturn(new AvaliacaoRisco(id, 70, Decisao.BLOQUEAR, List.of("VALOR_ALTO", "CICLO"), true));
+        mvc.perform(post("/transactions/evaluate").contentType(MediaType.APPLICATION_JSON).content(
+                        "{\"id\":\"" + id + "\",\"contaOrigemId\":\"a\",\"contaDestinoId\":\"b\",\"valor\":9000}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void publicaTransactionDecidedQuandoADecisaoFoiGravada() throws Exception {
+        when(transacoes.gravarDecisao(eq(ID), eq(70), eq("BLOQUEAR"))).thenReturn(Optional.of(ID));
+
+        avaliarComId(ID);
+
+        ArgumentCaptor<CrudOperation> captor = ArgumentCaptor.forClass(CrudOperation.class);
+        verify(publicador).publicar(captor.capture());
+        CrudOperation e = captor.getValue();
+        assertEquals("transaction.decided", e.eventType());
+        assertEquals("RiskDecision", e.entityType());
+        assertEquals(CrudOperation.Source.API, e.source());
+        assertEquals(ID, e.payload().canonicalId());
+        assertEquals(70, e.payload().data().get("score"));
+        assertEquals("BLOQUEAR", e.payload().data().get("decision"));
+        assertEquals(List.of("VALOR_ALTO", "CICLO"), e.payload().data().get("rules"));
+        java.time.Instant.parse((String) e.payload().data().get("evaluatedAt"));
+    }
+
+    @Test
+    void naoPublicaQuandoATransacaoNaoEstaNoGrafo() throws Exception {
+        when(transacoes.gravarDecisao(eq(ID), eq(70), eq("BLOQUEAR"))).thenReturn(Optional.empty());
+
+        avaliarComId(ID);
+
+        verify(publicador, never()).publicar(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void naoPublicaQuandoOIdNaoEUuid() throws Exception {
+        when(transacoes.gravarDecisao(eq("tx-1"), eq(70), eq("BLOQUEAR"))).thenReturn(Optional.of("tx-1"));
+
+        avaliarComId("tx-1");
+
+        verify(publicador, never()).publicar(org.mockito.ArgumentMatchers.any());
+    }
 
     @Test
     void devolveDecisaoScoreERegrasAcionadas() throws Exception {
@@ -85,6 +140,6 @@ class AvaliacaoControladorTest {
                         {"contaOrigemId":"","contaDestinoId":"b","valor":-1}"""))
                 .andExpect(status().isBadRequest());
 
-        verifyNoInteractions(motor, transacoes);
+        verifyNoInteractions(motor, transacoes, publicador);
     }
 }
