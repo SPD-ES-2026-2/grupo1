@@ -19,9 +19,11 @@ public final class FabricaPersistencia {
      * @return fábrica de {@code EntityManager}; quem chama deve fechá-la
      */
     public static EntityManagerFactory criar(ConfiguracaoBanco configuracao) {
-        return Persistence.createEntityManagerFactory("backoffice", Map.of(
+        EntityManagerFactory fabrica = Persistence.createEntityManagerFactory("backoffice", Map.of(
                 "jakarta.persistence.jdbc.url", configuracao.url(),
                 "jakarta.persistence.jdbc.user", configuracao.usuario(),
                 "jakarta.persistence.jdbc.password", configuracao.senha()));
+        CatalogoRegras.garantir(fabrica);
+        return fabrica;
     }
 }
