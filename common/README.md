@@ -12,9 +12,9 @@ O formato do envelope, os tipos de evento e exemplos completos estão em [docs/e
 |---|---|
 | `integrador` | Lê os eventos com `JsonEventos` e valida o envelope `CrudOperation`; assina `Canais.PG_EVENTS` e `Canais.NEO_EVENTS`. Não usa o `PublicadorRedis`: publica em `spd.dlq` com um publicador próprio, porque o envelope de falha tem outro formato. |
 | `backoffice-desktop` | Depende do `common`, mas ainda publica pelo `PublicadorEventosLog`, que só registra o evento em log. Nada é publicado no Redis. |
-| `risk-api` | Depende do `common`, mas ainda não publica cadastros nem decisões em `spd.neo.events`. |
+| `risk-api` | Usa o `PublicadorRedis` do `common` para publicar `transaction.decided` em `spd.neo.events` depois de avaliar uma transação. Os cadastros ainda não são publicados (#73). |
 
-Ou seja: hoje nenhum módulo cria um `PublicadorRedis` fora dos testes.
+Ou seja: hoje só a risk-api cria um `PublicadorRedis` fora dos testes.
 
 ## Estrutura
 
@@ -82,7 +82,7 @@ publicador.close();
 
 - **Redis Pub/Sub não guarda mensagens.** Um evento publicado sem assinante, ou com o Redis fora do ar, se perde. O publicador não tem fila nem reenvio; o log de falha é o único registro.
 - **`deJson` não confere a `schemaVersion`.** JSON sem esse campo é aceito com versão 0; quem rejeita versões desconhecidas é o integrador. Texto vazio ou `null` devolve `null`, sem exceção. Os demais casos de JSON inválido estão na seção 6.4 de [docs/06-testes-common.md](../docs/06-testes-common.md).
-- **Ainda não há publicador em uso.** O desktop e a risk-api ainda não publicam no Redis (ver "Quem usa").
+- **O desktop ainda não publica no Redis** (usa o `PublicadorEventosLog`); só a risk-api usa o `PublicadorRedis`, para `transaction.decided` (ver "Quem usa").
 
 ## Testes
 

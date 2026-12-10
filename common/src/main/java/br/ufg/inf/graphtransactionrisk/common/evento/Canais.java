@@ -14,7 +14,7 @@ public final class Canais {
 
     /**
      * Eventos da API (cadastros e decisões de risco); o integrador os grava no PostgreSQL. As
-     * decisões ({@code transaction.decided}) ainda não são tratadas pelo integrador.
+     * decisões ({@code transaction.decided}); hoje a API só publica as decisões.
      */
     public static final String NEO_EVENTS = "spd.neo.events";
 
