@@ -46,7 +46,7 @@ Pré-requisitos: Java 25 ou superior, Maven e Docker.
    mvn -pl backoffice-desktop -am javafx:run
    ```
 
-As tabelas são criadas pelo Hibernate na primeira execução (`hbm2ddl.auto=update`). Para a aba de investigação funcionar, a risk-api precisa estar no ar (`mvn -pl risk-api spring-boot:run`) e o Neo4j precisa ter dados; a carga de demonstração (`mvn -pl integrador exec:java@carga-demo`) cria dispositivos compartilhados e decisões `REVISAR` de exemplo. Para o evento chegar ao Neo4j, o integrador também precisa estar rodando (`mvn -pl integrador exec:java@integrador`).
+As tabelas são criadas pelo Hibernate na primeira execução (`hbm2ddl.auto=update`), e as cinco regras do catálogo de risco são inseridas em `risk_rule` se ainda não existirem. Para a aba de investigação funcionar, a risk-api precisa estar no ar (`mvn -pl risk-api spring-boot:run`) e o Neo4j precisa ter dados; a carga de demonstração (`mvn -pl integrador exec:java@carga-demo`) cria dispositivos compartilhados e decisões `REVISAR` de exemplo. Para o evento chegar ao Neo4j, o integrador também precisa estar rodando (`mvn -pl integrador exec:java@integrador`).
 
 ## Configuração
 
@@ -70,7 +70,7 @@ Cada variável é lida do ambiente do processo e, se não existir, do arquivo `.
 | `desktop.controlador` | Controladores das telas (MVC). `CrudControlador` é a base das telas de cadastro |
 | `desktop.modelo` | Entidades JPA do modelo relacional ([diagrama](../docs/diagramas)) |
 | `desktop.repositorio` | `RepositorioGenerico` (CRUD que publica eventos), `TransacaoServico`, `RevisaoServico` e a conversão de entidades em eventos (`ConversoresEvento`) |
-| `desktop.infra` | Configuração (`ConfiguracaoBanco`, `ConfiguracaoRedis`, `ConfiguracaoApi`), fábrica JPA e `PublicadorEventosRedis` |
+| `desktop.infra` | Configuração (`ConfiguracaoBanco`, `ConfiguracaoRedis`, `ConfiguracaoApi`), fábrica JPA, catálogo de regras de risco (`CatalogoRegras`) e `PublicadorEventosRedis` |
 | `desktop.investigacao` | Cliente HTTP da API (`ClienteInvestigacao`) e o cálculo do desenho da rede (`LayoutRede`) |
 | `resources/fxml` | Uma tela FXML por aba, mais `principal.fxml` com o `TabPane` |
 

@@ -5,7 +5,7 @@ import jakarta.persistence.Persistence;
 import java.util.Map;
 
 /**
- * Cria a fábrica JPA do desktop a partir da configuração do banco. As tabelas são criadas ou atualizadas pelo Hibernate ({@code hbm2ddl.auto=update}).
+ * Cria a fábrica JPA do desktop a partir da configuração do banco. As tabelas são criadas ou atualizadas pelo Hibernate ({@code hbm2ddl.auto=update}) e garante o catálogo de regras de risco ({@link CatalogoRegras}).
  */
 public final class FabricaPersistencia {
 
