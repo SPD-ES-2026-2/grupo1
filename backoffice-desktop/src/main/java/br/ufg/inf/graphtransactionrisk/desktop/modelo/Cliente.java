@@ -11,6 +11,9 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
+/**
+ * Cliente do banco (tabela {@code customer}): nome, documento único, data de criação e o endereço, que é gravado e removido junto com ele.
+ */
 @Entity
 @Table(name = "customer")
 public class Cliente {

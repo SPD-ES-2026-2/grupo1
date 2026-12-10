@@ -6,6 +6,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.function.Function;
 import javafx.util.StringConverter;
 
+/**
+ * Formatação de datas e conversores de texto usados pelas telas.
+ */
 final class Formatos {
 
     private static final DateTimeFormatter DATA_HORA =

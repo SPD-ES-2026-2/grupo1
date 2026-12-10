@@ -18,6 +18,11 @@ import java.time.Instant;
         @Index(name = "idx_transaction_origin", columnList = "origin_account_id"),
         @Index(name = "idx_transaction_timestamp", columnList = "timestamp")
 })
+/**
+ * Transferência entre duas contas (tabela {@code transaction}).
+ *
+ * <p>Guarda valor, moeda, momento, canal, as contas de origem e destino e, opcionalmente, cartão, dispositivo e estabelecimento.
+ */
 public class Transacao {
 
     @Id

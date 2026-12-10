@@ -15,6 +15,9 @@ import javafx.fxml.FXML;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 
+/**
+ * Janela principal: reúne as abas (clientes, contas, dispositivos, transações, fila de revisão e investigação) e recarrega a aba que o usuário abre.
+ */
 public class PrincipalControlador {
 
     @FXML private TabPane abas;
@@ -31,6 +34,13 @@ public class PrincipalControlador {
     @FXML private RevisaoControlador revisaoController;
     @FXML private InvestigacaoControlador investigacaoController;
 
+    /**
+     * Cria os repositórios e serviços e entrega a cada aba o que ela usa.
+     *
+     * @param fabrica fábrica de persistência do PostgreSQL
+     * @param publicador destino dos eventos publicados pelas telas
+     * @param investigacao cliente da API de investigação
+     */
     public void inicializar(EntityManagerFactory fabrica, PublicadorEventos publicador,
                            ClienteInvestigacao investigacao) {
         var clientes = new RepositorioGenerico<Cliente, Long>(fabrica, Cliente.class,

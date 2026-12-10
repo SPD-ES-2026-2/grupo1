@@ -7,6 +7,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 
+/**
+ * Repositório JPA genérico que publica um evento depois de cada criação, atualização ou exclusão confirmada.
+ *
+ * <p>Cada operação roda numa transação própria. O evento só sai depois do commit, e uma falha ao publicar é registrada em log sem desfazer a gravação.
+ *
+ * @param <T> entidade gerenciada
+ * @param <ID> tipo da chave primária
+ */
 public class RepositorioGenerico<T, ID> {
 
     private static final System.Logger LOG = System.getLogger(RepositorioGenerico.class.getName());
@@ -16,6 +24,14 @@ public class RepositorioGenerico<T, ID> {
     private final ConversorEvento<T> conversor;
     private final PublicadorEventos publicador;
 
+    /**
+     * Cria o repositório de uma entidade.
+     *
+     * @param fabrica fábrica de persistência
+     * @param tipo classe da entidade
+     * @param conversor converte a entidade no evento; use {@link ConversorEvento#semEventos()} para não publicar
+     * @param publicador destino dos eventos
+     */
     public RepositorioGenerico(EntityManagerFactory fabrica, Class<T> tipo,
                                ConversorEvento<T> conversor, PublicadorEventos publicador) {
         this.fabrica = fabrica;
@@ -24,6 +40,12 @@ public class RepositorioGenerico<T, ID> {
         this.publicador = publicador;
     }
 
+    /**
+     * Grava uma entidade nova e publica o evento de criação.
+     *
+     * @param entidade entidade a gravar
+     * @return a entidade gravada, já com o ID gerado
+     */
     public T criar(T entidade) {
         return executar(em -> {
             em.persist(entidade);
@@ -31,6 +53,13 @@ public class RepositorioGenerico<T, ID> {
         });
     }
 
+    /**
+     * Grava as alterações de uma entidade e publica o evento de atualização.
+     *
+     * @param entidade entidade com os novos valores
+     * @return a entidade gerenciada
+     * @throws UnsupportedOperationException se o esquema de eventos não prevê atualização dessa entidade
+     */
     public T atualizar(T entidade) {
         return executar(em -> {
             T gerenciada = em.merge(entidade);
@@ -38,6 +67,13 @@ public class RepositorioGenerico<T, ID> {
         });
     }
 
+    /**
+     * Exclui a entidade e publica o evento de exclusão.
+     *
+     * @param id chave da entidade
+     * @return {@code true} se ela existia e foi excluída
+     * @throws UnsupportedOperationException se o esquema de eventos não prevê exclusão dessa entidade
+     */
     public boolean excluir(ID id) {
         return executar(em -> {
             T entidade = em.find(tipo, id);
@@ -50,18 +86,35 @@ public class RepositorioGenerico<T, ID> {
         });
     }
 
+    /**
+     * Busca uma entidade pela chave.
+     *
+     * @param id chave da entidade
+     * @return a entidade, se existir
+     */
     public Optional<T> buscarPorId(ID id) {
         try (EntityManager em = fabrica.createEntityManager()) {
             return Optional.ofNullable(em.find(tipo, id));
         }
     }
 
+    /**
+     * Lista todas as entidades da tabela.
+     *
+     * @return todas as entidades, sem ordem definida
+     */
     public List<T> listarTodos() {
         try (EntityManager em = fabrica.createEntityManager()) {
             return em.createQuery("select e from " + tipo.getSimpleName() + " e", tipo).getResultList();
         }
     }
 
+    /**
+     * Executa uma consulta JPQL que devolve a entidade.
+     *
+     * @param jpql consulta a executar
+     * @return resultado da consulta
+     */
     public List<T> consultar(String jpql) {
         try (EntityManager em = fabrica.createEntityManager()) {
             return em.createQuery(jpql, tipo).getResultList();

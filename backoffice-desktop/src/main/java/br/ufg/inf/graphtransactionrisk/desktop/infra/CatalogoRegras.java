@@ -7,6 +7,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * Catálogo das cinco regras de risco ({@code VELOCIDADE}, {@code VALOR_ALTO}, {@code DISPOSITIVO_NOVO},
+ * {@code DISPOSITIVO_COMPARTILHADO} e {@code CICLO}), com descrição e peso.
+ *
+ * <p>É gravado em {@code risk_rule} ao abrir o desktop, porque o integrador recusa uma decisão que cita
+ * uma regra sem linha nessa tabela.
+ */
 public final class CatalogoRegras {
 
     /** Regra do catálogo. */

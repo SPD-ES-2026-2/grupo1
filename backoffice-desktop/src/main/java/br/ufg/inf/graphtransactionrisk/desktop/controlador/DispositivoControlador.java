@@ -9,6 +9,9 @@ import javafx.fxml.FXML;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TextField;
 
+/**
+ * Tela de dispositivos. Dispositivos podem ser criados e editados, mas não excluídos, porque o esquema de eventos não tem {@code device.deleted} do lado do desktop.
+ */
 public class DispositivoControlador extends CrudControlador<Dispositivo> {
 
     @FXML private TextField fingerprintCampo;
@@ -16,6 +19,11 @@ public class DispositivoControlador extends CrudControlador<Dispositivo> {
 
     private RepositorioGenerico<Dispositivo, Long> repositorio;
 
+    /**
+     * Liga a tela ao repositório.
+     *
+     * @param repositorio repositório de dispositivos, que publica os eventos
+     */
     public void inicializar(RepositorioGenerico<Dispositivo, Long> repositorio) {
         this.repositorio = repositorio;
     }

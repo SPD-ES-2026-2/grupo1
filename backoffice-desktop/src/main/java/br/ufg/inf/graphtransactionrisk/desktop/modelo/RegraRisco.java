@@ -7,6 +7,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/**
+ * Regra do catálogo de risco (tabela {@code risk_rule}): código único, descrição e peso no score.
+ */
 @Entity
 @Table(name = "risk_rule")
 public class RegraRisco {

@@ -10,6 +10,9 @@ import jakarta.persistence.MapsId;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
+/**
+ * Vínculo entre uma conta e um dispositivo (tabela {@code account_device}), com a primeira e a última vez em que a conta o usou.
+ */
 @Entity
 @Table(name = "account_device")
 public class UsoDispositivo {

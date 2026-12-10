@@ -15,6 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
+/**
+ * Cliente HTTP dos endpoints {@code /investigation} da risk-api.
+ *
+ * <p>Falhas de rede, respostas fora de 2xx e JSON inválido viram {@link FalhaApiException} com mensagem que pode ser mostrada ao usuário.
+ */
 public class ClienteInvestigacao {
 
     private static final Type LISTA_DISPOSITIVOS = new TypeToken<List<DispositivoCompartilhado>>() { }.getType();
@@ -24,21 +29,45 @@ public class ClienteInvestigacao {
     private final HttpClient http;
     private final Gson gson = new Gson();
 
+    /**
+     * Cria o cliente.
+     *
+     * @param urlBase endereço da API, sem barra final
+     */
     public ClienteInvestigacao(String urlBase) {
         this.urlBase = urlBase;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
+    /**
+     * Endereço da API usado nas consultas.
+     *
+     * @return endereço da API usado nas consultas
+     */
     public String urlBase() {
         return urlBase;
     }
 
+    /**
+     * Lista os dispositivos usados por pelo menos {@code minContas} contas ({@code GET /investigation/shared-devices}).
+     *
+     * @param minContas mínimo de contas por dispositivo
+     * @return dispositivos encontrados; lista vazia se não houver nenhum
+     * @throws FalhaApiException se a API não responder ou responder com erro
+     */
     public List<DispositivoCompartilhado> dispositivosCompartilhados(int minContas) {
         List<DispositivoCompartilhado> lista =
                 get("/investigation/shared-devices?minAccounts=" + minContas, LISTA_DISPOSITIVOS, false);
         return lista == null ? List.of() : lista;
     }
 
+    /**
+     * Lista as contas que usam o dispositivo ({@code GET /investigation/shared-devices/{id}/accounts}).
+     *
+     * @param dispositivo identificador do dispositivo na API
+     * @return contas com número e titular; lista vazia se a API responder 404
+     * @throws FalhaApiException se a API não responder ou responder com erro
+     */
     public List<ContaDoDispositivo> contasDoDispositivo(String dispositivo) {
         String caminho = "/investigation/shared-devices/"
                 + URLEncoder.encode(dispositivo, StandardCharsets.UTF_8).replace("+", "%20") + "/accounts";

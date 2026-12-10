@@ -7,6 +7,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/**
+ * Endereço de um cliente ou estabelecimento (tabela {@code address}). Todos os campos são obrigatórios, e a UF tem 2 letras.
+ */
 @Entity
 @Table(name = "address")
 public class Endereco {

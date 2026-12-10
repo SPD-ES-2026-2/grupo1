@@ -12,6 +12,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Registra uma transação e o vínculo da conta de origem com o dispositivo na mesma transação de banco.
+ *
+ * <p>Depois do commit publica {@code account_device.linked} (primeiro uso do dispositivo pela conta), se for o caso, e {@code transaction.created}.
+ */
 public class TransacaoServico {
 
     private static final System.Logger LOG = System.getLogger(TransacaoServico.class.getName());
@@ -19,11 +24,23 @@ public class TransacaoServico {
     private final EntityManagerFactory fabrica;
     private final PublicadorEventos publicador;
 
+    /**
+     * Cria o serviço.
+     *
+     * @param fabrica fábrica de persistência
+     * @param publicador destino dos eventos
+     */
     public TransacaoServico(EntityManagerFactory fabrica, PublicadorEventos publicador) {
         this.fabrica = fabrica;
         this.publicador = publicador;
     }
 
+    /**
+     * Grava a transação. Se ela tem dispositivo, cria o vínculo conta-dispositivo ou atualiza a data do último uso.
+     *
+     * @param transacao transação a gravar
+     * @return a transação gravada, já com o ID gerado
+     */
     public Transacao registrar(Transacao transacao) {
         List<EventoCrud> eventos = new ArrayList<>();
         try (EntityManager em = fabrica.createEntityManager()) {

@@ -9,7 +9,7 @@ Eventos que falham vão para uma dead-letter (tabela `integracao.dead_letter` e 
 
 Os contratos estão nos docs: formato dos eventos em [docs/esquema-eventos.md](../docs/esquema-eventos.md), modelo canônico em [docs/modelo-canonico.md](../docs/modelo-canonico.md), escritas no grafo em [docs/modelo-grafo.md](../docs/modelo-grafo.md) e regras de IDs, ordem e idempotência em [docs/mapeamento-ids.md](../docs/mapeamento-ids.md). Este README resume como o código os implementa.
 
-> **Estado atual.** O integrador já trata os dois canais, mas ninguém publica neles ainda: o desktop usa o `PublicadorEventosLog`, que só registra o evento em log, e a risk-api não publica cadastros nem decisões em `spd.neo.events`. Hoje os eventos chegam pelos testes ou publicados à mão (`redis-cli PUBLISH`). Ver [Limitações](#limitações).
+> **Estado atual.** O integrador já trata os dois canais. O desktop publica em `spd.pg.events` e a risk-api publica `transaction.decided` em `spd.neo.events`, mas os cadastros da API ainda não são publicados (#73): esses eventos chegam pelos testes ou publicados à mão (`redis-cli PUBLISH`). Ver [Limitações](#limitações).
 
 ## Pipeline
 
@@ -137,7 +137,7 @@ Precisa do Neo4j e da risk-api no ar. Lê `NEO4J_*` (só `NEO4J_PASSWORD` é obr
 
 ## Limitações
 
-- **Ninguém publica nos canais ainda.** O desktop usa o `PublicadorEventosLog` (só registra em log) e a risk-api não publica em `spd.neo.events`. Enquanto isso não mudar, o integrador só recebe eventos publicados pelos testes ou à mão.
+- **Cadastros da API não são publicados.** A risk-api só publica `transaction.decided` em `spd.neo.events`. Até a #73, os eventos de cadastro desse canal só chegam pelos testes ou à mão.
 - **Catálogo de regras não é criado pelo integrador.** Uma decisão que cita código sem linha em `risk_rule` (exceto `TEMPO_ESGOTADO`) vai para a DLQ como `PENDENTE` e só é aplicada depois que a regra for cadastrada.
 - **A avaliação mais recente vence.** Uma nova `transaction.decided` da mesma transação, com `evaluatedAt` mais recente, sobrescreve a `decision` que o analista tenha gravado na fila de revisão do desktop.
 - **Redis Pub/Sub não guarda mensagens.** Eventos publicados com o integrador fora do ar, ou desconectado do Redis, se perdem; a DLQ só cobre o que o integrador recebeu. Na partida, se o Redis não responder, o integrador sai em vez de tentar de novo; depois de conectado, o Lettuce reconecta e reassina os canais sozinho.

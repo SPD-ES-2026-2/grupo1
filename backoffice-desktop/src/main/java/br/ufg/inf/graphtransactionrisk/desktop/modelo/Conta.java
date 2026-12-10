@@ -13,6 +13,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
+/**
+ * Conta bancária (tabela {@code account}): número único, situação, data de abertura e o cliente titular.
+ */
 @Entity
 @Table(name = "account")
 public class Conta {

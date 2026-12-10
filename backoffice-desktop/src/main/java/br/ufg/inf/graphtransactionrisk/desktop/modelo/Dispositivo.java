@@ -8,6 +8,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
+/**
+ * Dispositivo usado nas transações (tabela {@code device}): fingerprint único, sistema operacional e primeira vez visto.
+ */
 @Entity
 @Table(name = "device")
 public class Dispositivo {

@@ -11,6 +11,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 
+/**
+ * Cartão de uma conta (tabela {@code card}). Guarda só os quatro últimos dígitos, a bandeira e a validade.
+ */
 @Entity
 @Table(name = "card")
 public class Cartao {

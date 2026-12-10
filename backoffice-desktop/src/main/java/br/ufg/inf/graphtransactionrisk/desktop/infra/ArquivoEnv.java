@@ -7,6 +7,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Valores de configuração vindos do ambiente do processo ou do arquivo {@code .env}.
+ *
+ * <p>O ambiente tem prioridade e variável em branco é ignorada. O {@code .env} é procurado na pasta indicada e nas pastas acima dela; só o primeiro encontrado é lido.
+ */
 final class ArquivoEnv {
 
     private final Map<String, String> ambiente;
@@ -17,10 +22,25 @@ final class ArquivoEnv {
         this.arquivo = arquivo;
     }
 
+    /**
+     * Lê o {@code .env}.
+     *
+     * @param ambiente variáveis de ambiente do processo
+     * @param pasta pasta onde a busca pelo {@code .env} começa
+     * @return configuração pronta para consulta
+     * @throws IllegalStateException se o arquivo existir e não puder ser lido
+     */
     static ArquivoEnv carregar(Map<String, String> ambiente, Path pasta) {
         return new ArquivoEnv(ambiente, ler(pasta));
     }
 
+    /**
+     * Busca um valor, primeiro no ambiente e depois no {@code .env}.
+     *
+     * @param chave nome da variável
+     * @param padrao valor usado quando a variável não existe
+     * @return o valor encontrado ou o padrão
+     */
     String valor(String chave, String padrao) {
         String doAmbiente = ambiente.get(chave);
         if (doAmbiente != null && !doAmbiente.isBlank()) {
