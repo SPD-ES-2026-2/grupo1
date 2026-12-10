@@ -6,11 +6,17 @@ import java.util.Optional;
 import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Component;
 
+/** Implementação das consultas do motor de risco sobre o Neo4j (docs/modelo-grafo.md, seção 7.4). */
 @Component
 public class ConsultasGrafoNeo4j implements ConsultasGrafo {
 
     private final Neo4jClient neo4j;
 
+    /**
+     * Cria as consultas.
+     *
+     * @param neo4j cliente do Neo4j
+     */
     public ConsultasGrafoNeo4j(Neo4jClient neo4j) {
         this.neo4j = neo4j;
     }
